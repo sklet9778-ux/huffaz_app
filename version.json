@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "1.4.1",
+  "versionCode": 7,
+  "versionName": "1.4.2",
   "downloadUrl": "https://drive.usercontent.google.com/download?id=18tFWnZycVRpfVduEDNnFvvr4V8wfmY9r&export=download&confirm=t",
-  "notes": "إصلاح تثبيت: النسخة السابقة كانت ترفض التثبيت على بعض الهواتف."
+  "notes": "إصلاح تثبيت: أعيد بناء التطبيق بأدوات أندرويد الرسمية."
 }
