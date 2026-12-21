@@ -13,6 +13,8 @@ function offlinePrecache(): Plugin {
     closeBundle() {
       const dist = join(process.cwd(), 'dist');
       const assets = readdirSync(join(dist, 'assets')).map((f) => `./assets/${f}`);
+      // مقاطع صوت الأبيات: تُخزَّن مسبقًا ليشتغل السماع دون إنترنت
+      try { assets.push(...readdirSync(join(dist, 'audio')).map((f) => `./audio/${f}`)); } catch {}
       const swPath = join(dist, 'sw.js');
       const sw = readFileSync(swPath, 'utf8').replace(
         '/*__PRECACHE_ASSETS__*/',

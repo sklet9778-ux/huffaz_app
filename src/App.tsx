@@ -53,10 +53,38 @@ function beep(kind: 'tap'|'good'|'bad'|'win', on: boolean) {
       o.connect(g).connect(AC!.destination); o.start(AC!.currentTime + i*.12); o.stop(AC!.currentTime + i*.12 + .3); });
   } catch { /* لا صوت */ }
 }
-const speak = (text: string, rate = .85) => {
-  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ar-SA'; u.rate = rate; speechSynthesis.speak(u); } catch { /* */ }
-};
+// صوت المتن: قراءة د. عبد العزيز الصيني (a-alqasim.com) مقسّمة بيتًا بيتًا
+// ومحفوظة داخل التطبيق (public/audio) — السماع يشتغل دون إنترنت.
+// المقاطع محفوظة داخل التطبيق بصيغة نصية (base64) وتُفكّ عند التشغيل؛
+// السيرفس ووركر يخزّنها مسبقًا فتعمل دون إنترنت بعد أول فتح.
+const clipCache = new Map<number, string>();
+async function baytClipUrl(baytNo: number): Promise<string> {
+  const hit = clipCache.get(baytNo); if (hit) return hit;
+  const res = await fetch(`audio/bayt-${String(baytNo).padStart(2,'0')}.txt`);
+  const b64 = (await res.text()).trim();
+  const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
+  clipCache.set(baytNo, url); return url;
+}
+let currentAudio: HTMLAudioElement | null = null;
+let playToken = 0;
+function stopAudio() { playToken++; if (currentAudio) { currentAudio.pause(); currentAudio = null; } }
+async function playAbyat(baytNos: number[], rate: number, onDone: () => void) {
+  stopAudio(); const token = playToken;
+  for (const no of baytNos) {
+    if (token !== playToken) return;
+    try {
+      const a = new Audio(await baytClipUrl(no));
+      if (token !== playToken) return;
+      a.playbackRate = rate; (a as any).preservesPitch = true; (a as any).webkitPreservesPitch = true;
+      currentAudio = a;
+      await new Promise<void>((resolve) => { a.onended = () => resolve(); a.onerror = () => resolve();
+        a.play().catch(() => resolve()); });
+    } catch { /* مقطع تعذّر: نكمل للبيت التالي */ }
+  }
+  if (token === playToken) { currentAudio = null; onDone(); }
+}
 
 export default function App() {
   const [st, setSt] = useState<State>(load);
@@ -359,7 +387,7 @@ function Me({st, setSt}: any) {
       <select value={st.dailyGoal} onChange={e=>setSt({...st, dailyGoal:+e.target.value})}>
         {[1,2,3].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
     <ReminderSettingsUI st={st} setSt={setSt} />
-    <p className="hint">تقدمك محفوظ في تلفونك ويعمل دون إنترنت بعد التثبيت. التسميع الصوتي يستخدم خدمة التعرف على الكلام في متصفحك (Chrome) وقد يرسل الصوت لخدمة المتصفح للمعالجة؛ لو ما داير، استخدم وضع الكتابة من الذاكرة.</p>
+    <p className="hint">تقدمك محفوظ في تلفونك ويعمل دون إنترنت بعد التثبيت. السماع والتسجيل والكتابة من الذاكرة تشتغل دون إنترنت. أما التصحيح الصوتي التلقائي فيستخدم خدمة التعرف على الكلام في متصفحك (Chrome) وغالباً يحتاج إنترنت وقد يرسل الصوت لخدمة المتصفح؛ بديله دون إنترنت: سجّل صوتك واسمعه وقارن بنفسك، أو اكتب من الذاكرة ويصحح لك التطبيق تلقائياً.</p>
     <button className="ghost danger" onClick={()=>{ if(confirm('مسح كل التقدم؟')) { localStorage.removeItem(KEY); location.reload(); }}}>تصفير التقدم</button>
     <p className="src">{SOURCE}</p>
   </section>;
@@ -371,6 +399,13 @@ function LevelScreen({id, st, back, onDone, sound}: any) {
   const [hide, setHide] = useState(0); // 0 كامل،1 إخفاء كلمات،2 أوائل،3 مخفي
   const [tasmee, setTasmee] = useState<any>(null);
   const [quizScore, setQuizScore] = useState(0);
+  const [playing, setPlaying] = useState<string | null>(null);
+  const baytNos = lv.abyat.map((_: any, i: number) => (id-1)*2 + i + 1);
+  const play = (key: string, nos: number[], rate: number) => {
+    if (playing === key) { stopAudio(); setPlaying(null); return; }
+    setPlaying(key); playAbyat(nos, rate, () => setPlaying(null));
+  };
+  useEffect(() => () => stopAudio(), []);
   const expected = lv.abyat.map(b=>`${b.sadr} ${b.ajuz}`).join(' ');
   const mask = (line: string) => {
     const w = line.split(' ');
@@ -385,13 +420,17 @@ function LevelScreen({id, st, back, onDone, sound}: any) {
     {phase==='learn' && <section className="page">
       {lv.abyat.map((b,i)=><div key={i} className="bayt">
         <p className="verse">{mask(b.sadr)}<br/>{mask(b.ajuz)}</p>
-        <p className="sharh">💡 {b.sharh}</p></div>)}
+        <p className="sharh">💡 {b.sharh}</p>
+        <div className="tools">
+          <button className={playing===`b${i}`?'on':''} onClick={()=>play(`b${i}`,[baytNos[i]],1)}>{playing===`b${i}`?'⏹️ أوقف':'🔊 اسمع هذا البيت'}</button>
+          <button className={playing===`bs${i}`?'on':''} onClick={()=>play(`bs${i}`,[baytNos[i]],.65)}>{playing===`bs${i}`?'⏹️ أوقف':'🐢 ببطء'}</button>
+        </div></div>)}
       <div className="tools">
-        <button onClick={()=>speak(expected)}>🔊 استمع</button>
-        <button onClick={()=>speak(expected,.6)}>🐢 استمع ببطء</button>
+        <button className={playing==='all'?'on':''} onClick={()=>play('all',baytNos,1)}>{playing==='all'?'⏹️ أوقف':'🔊 استمع للبيتين'}</button>
+        <button className={playing==='slow'?'on':''} onClick={()=>play('slow',baytNos,.65)}>{playing==='slow'?'⏹️ أوقف':'🐢 استمع ببطء'}</button>
         <button onClick={()=>setHide((hide+1)%4)}>🙈 إخفاء تدريجي ({['كامل','كلمة وكلمة','أوائل الكلمات','مخفي تماماً'][hide]})</button>
       </div>
-      <p className="hint">كرّر بصوت عالٍ 5 مرات، ثم أخفِ الكلمات تدريجياً حتى تسمع من ذاكرتك. بعدها التسميع ثم اختبار خليط — لازم 70% في كل واحد عشان يفتح المستوى البعديهو.</p>
+      <p className="hint">الصوت قراءة د. عبد العزيز الصيني ومحفوظ في التطبيق، يشتغل دون إنترنت. كرّر بصوت عالٍ 5 مرات، ثم أخفِ الكلمات تدريجياً حتى تسمع من ذاكرتك. بعدها التسميع ثم اختبار خليط — لازم 70% في كل واحد عشان يفتح المستوى البعديهو.</p>
       <button className="primary big" onClick={()=>setPhase('tasmee')}>🎙️ ابدأ التسميع</button>
     </section>}
 
@@ -415,36 +454,92 @@ function LevelScreen({id, st, back, onDone, sound}: any) {
 }
 
 function Tasmee({expected, onGrade, next, sound}: any) {
-  const [mode, setMode] = useState<'voice'|'type'>('voice');
+  // ثلاث طرق: تسجيل دون إنترنت (تسمع نفسك وتقارن)، كتابة من الذاكرة بتصحيح
+  // تلقائي دون إنترنت، وتصحيح صوتي تلقائي (يحتاج إنترنت غالباً في Chrome).
+  const [mode, setMode] = useState<'record'|'type'|'voice'>('record');
   const [said, setSaid] = useState(''); const [listening, setListening] = useState(false);
   const [grade, setGrade] = useState<any>(null); const recRef = useRef<any>(null);
   const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  // تسجيل الصوت دون إنترنت
+  const [recording, setRecording] = useState(false);
+  const [clipUrl, setClipUrl] = useState<string | null>(null);
+  const [recErr, setRecErr] = useState('');
+  const mrRef = useRef<any>(null); const chunksRef = useRef<Blob[]>([]);
+  const [missed, setMissed] = useState<Set<number>>(new Set());
+  const [revealed, setRevealed] = useState(false);
+  const expWords = expected.split(/\s+/).filter(Boolean);
+  const startRec = async () => {
+    setRecErr(''); setGrade(null); setRevealed(false); setMissed(new Set());
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      chunksRef.current = [];
+      mr.ondataavailable = (e: any) => { if (e.data.size) chunksRef.current.push(e.data); };
+      mr.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        const blob = new Blob(chunksRef.current, { type: mr.mimeType || 'audio/webm' });
+        setClipUrl(URL.createObjectURL(blob)); setRecording(false);
+      };
+      mrRef.current = mr; mr.start(); setRecording(true);
+    } catch { setRecErr('ما قدرنا نوصل للمايك — اسمح للتطبيق بالمايك من إعدادات المتصفح، أو استخدم الكتابة من الذاكرة.'); }
+  };
+  const stopRec = () => { try { mrRef.current?.stop(); } catch { setRecording(false); } };
+  const selfGrade = () => {
+    const hit = expWords.map((_: string, i: number) => !missed.has(i));
+    const g = { score: Math.round(hit.filter(Boolean).length / expWords.length * 100), hit,
+      expectedWords: expWords, mistakes: expWords.filter((_: string, i: number) => missed.has(i)) };
+    setGrade(g); onGrade(g); beep(g.score >= PASS ? 'good' : 'bad', sound);
+  };
   const start = () => {
     if (!SR) { setMode('type'); return; }
     const rec = new SR(); rec.lang='ar-SA'; rec.interimResults=true; rec.continuous=true;
     let final = '';
     rec.onresult = (e:any)=>{ let interim=''; for (const r of e.results) (r.isFinal? final+=r[0].transcript+' ' : interim+=r[0].transcript);
       setSaid((final+interim).trim()); };
-    rec.onend = ()=>setListening(false); rec.onerror = ()=>{ setListening(false); };
-    recRef.current = rec; setSaid(''); setGrade(null); setListening(true); rec.start();
+    rec.onend = ()=>setListening(false);
+    rec.onerror = ()=>{ setListening(false);
+      setRecErr('التعرف الصوتي ما اشتغل — غالباً يحتاج إنترنت. جرّب التسجيل أو الكتابة، ودي تشتغل دون إنترنت.'); };
+    recRef.current = rec; setSaid(''); setGrade(null); setRecErr(''); setListening(true); rec.start();
   };
   const stop = () => { recRef.current?.stop(); setListening(false); };
   const check = () => { const g = gradeTasmee(expected, said); setGrade(g); onGrade(g);
     beep(g.score>=PASS?'good':'bad', sound); };
   return <section className="page">
     <h2>🎙️ التسميع</h2>
-    <p className="hint">سمّع البيتين من ذاكرتك بصوت واضح. التطبيق يقارن كلمة كلمة ويوريك الأغلاط في النهاية.</p>
+    <p className="hint">سمّع البيتين من ذاكرتك. التسجيل والكتابة يشتغلوا دون إنترنت؛ التصحيح الصوتي التلقائي غالباً يحتاج إنترنت.</p>
     <div className="tools">
-      <button className={mode==='voice'?'on':''} onClick={()=>setMode('voice')}>بالصوت</button>
-      <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>بالكتابة من الذاكرة</button>
+      <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>🎙️ سجّل واسمع نفسك (دون إنترنت)</button>
+      <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>✍️ بالكتابة من الذاكرة (دون إنترنت)</button>
+      <button className={mode==='voice'?'on':''} onClick={()=>setMode('voice')}>🤖 تصحيح صوتي تلقائي (يحتاج إنترنت)</button>
     </div>
-    {!SR && mode==='voice' && <p className="hint warn">التعرف الصوتي غير متاح في هذا المتصفح — استخدم Chrome في أندرويد، أو وضع الكتابة.</p>}
-    {mode==='voice' ? <>
-      {!listening ? <button className="primary big" onClick={start} disabled={!SR}>🎙️ ابدأ التسجيل</button>
+    {recErr && <p className="hint warn">{recErr}</p>}
+    {mode==='record' && <>
+      {!recording ? <button className="primary big" onClick={startRec}>🎙️ ابدأ التسجيل وسمّع</button>
+                  : <button className="primary big stop" onClick={stopRec}>⏹️ أوقف — خلصت التسميع</button>}
+      {clipUrl && !recording && <div className="grade">
+        <h3>اسمع تسميعك وقارن</h3>
+        <audio controls src={clipUrl} style={{width:'100%'}} />
+        {!revealed ? <button className="primary big" onClick={()=>setRevealed(true)}>👀 أظهر البيتين للمقارنة</button>
+        : <>
+          <p className="hint">اضغط على أي كلمة فاتتك أو غلطت فيها، وبعدها احسب نتيجتك:</p>
+          <p className="diff">{expWords.map((w: string, i: number) =>
+            <button key={i} className={'wordchip ' + (missed.has(i) ? 'miss' : 'ok')}
+              onClick={() => { const m = new Set(missed); m.has(i) ? m.delete(i) : m.add(i); setMissed(m); }}>{w}</button>)}</p>
+          <button className="primary big" onClick={selfGrade}>احسب نتيجتي</button>
+        </>}
+      </div>}
+    </>}
+    {mode==='voice' && <>
+      {!SR && <p className="hint warn">التعرف الصوتي غير متاح في هذا المتصفح — استخدم التسجيل أو الكتابة، ودي تشتغل دون إنترنت.</p>}
+      {!listening ? <button className="primary big" onClick={start} disabled={!SR}>🎙️ ابدأ التسميع</button>
                   : <button className="primary big stop" onClick={stop}>⏹️ أوقف — خلصت</button>}
       <p className="said">{said || '… كلامك حيظهر هنا'}</p>
-    </> : <textarea rows={4} value={said} onChange={e=>setSaid(e.target.value)} placeholder="اكتب البيتين من ذاكرتك…"/>}
-    <button className="primary big" disabled={!said.trim() || listening} onClick={check}>راجع تسميعي</button>
+      <button className="primary big" disabled={!said.trim() || listening} onClick={check}>راجع تسميعي</button>
+    </>}
+    {mode==='type' && <>
+      <textarea rows={4} value={said} onChange={e=>setSaid(e.target.value)} placeholder="اكتب البيتين من ذاكرتك…"/>
+      <button className="primary big" disabled={!said.trim()} onClick={check}>راجع تسميعي</button>
+    </>}
     {grade && <div className="grade">
       <h3>نتيجتك: {grade.score}% {grade.score>=PASS?'✓ ناجح':'— تحتاج 70%'}</h3>
       <p className="diff">{grade.expectedWords.map((w:string,i:number)=>
