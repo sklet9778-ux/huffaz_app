@@ -1,7 +1,7 @@
 // تنبيه التحديث داخل الـAPK: فحص يومي هادئ لملف إصدار صغير على GitHub Pages.
 // لا إزعاج: الإغلاق يخفي التنبيه يوماً كاملاً، والفحص نفسه مرة واحدة في اليوم كحد أقصى.
-export const APP_VERSION_CODE = 5;
-export const APP_VERSION_NAME = '1.4';
+export const APP_VERSION_CODE = 10;
+export const APP_VERSION_NAME = '1.6.0';
 export const VERSION_MANIFEST_URL = 'https://sklet9778-ux.github.io/huffaz_app/version.json';
 const DAY = 24 * 60 * 60 * 1000;
 const K_CHECK = 'huffaz-update-last-check';

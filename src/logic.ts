@@ -1,4 +1,5 @@
 import { ABYAT, LEVELS } from './data';
+import { t, babName } from './i18n';
 export const norm = (s: string) => s
   .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
   .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
@@ -37,56 +38,56 @@ export function makeQuiz(levelId: number, attempt = 0): Q[] {
   const levelWords = [...new Set(lv.abyat.flatMap(b => `${b.sadr} ${b.ajuz}`.split(' ')))];
   const qs: Q[] = [];
   lv.abyat.forEach((b, bi) => {
-    const tag = lv.abyat.length > 1 ? `البيت ${bi===0?'الأول':'الثاني'}: ` : '';
-    qs.push({ kind:'إكمال البيت', prompt:`${tag}أكمل: «${b.sadr} …»`,
+    const tag = lv.abyat.length > 1 ? t(bi===0?'firstBaytTag':'secondBaytTag') : '';
+    qs.push({ kind:t('qComplete'), prompt:`${tag}${t('pComplete',{x:b.sadr})}`,
       options: shuffle([b.ajuz, others[bi*2].ajuz, others[bi*2+1].ajuz, others[bi*2+2].ajuz], r),
       answer: b.ajuz, explain: b.sharh });
-    qs.push({ kind:'إكمال البيت', prompt:`${tag}ما صدر البيت الذي عجزه: «… ${b.ajuz}»؟`,
+    qs.push({ kind:t('qComplete'), prompt:`${tag}${t('pSadr',{x:b.ajuz})}`,
       options: shuffle([b.sadr, others[bi*2+3].sadr, others[bi*2+4].sadr, others[bi*2+5].sadr], r),
       answer: b.sadr, explain: b.sharh });
     const w = b.sadr.split(' '); const cut = w[w.length-1];
-    qs.push({ kind:'الكلمة الناقصة', prompt:`${tag}ما الكلمة الناقصة؟ «${w.slice(0,-1).join(' ')} … ${b.ajuz}»`,
+    qs.push({ kind:t('qMissing'), prompt:`${tag}${t('pMissing',{x:`${w.slice(0,-1).join(' ')} … ${b.ajuz}`})}`,
       options: shuffle([cut, ...shuffle(levelWords.filter(x=>x!==cut), r).slice(0,3)], r),
       answer: cut, explain: b.sharh });
     const aw = b.ajuz.split(' '); const mid = Math.floor(aw.length/2); const acut = aw[mid];
-    qs.push({ kind:'الكلمة الناقصة', prompt:`${tag}ما الكلمة الناقصة؟ «${b.sadr} ${aw.map((x,i)=>i===mid?'…':x).join(' ')}»`,
+    qs.push({ kind:t('qMissing'), prompt:`${tag}${t('pMissing',{x:`${b.sadr} ${aw.map((x,i)=>i===mid?'…':x).join(' ')}`})}`,
       options: shuffle([acut, ...shuffle(levelWords.filter(x=>x!==acut), r).slice(0,3)], r),
       answer: acut, explain: b.sharh });
-    qs.push({ kind:'معنى البيت', prompt:`${tag}ما معنى: «${b.sadr} * ${b.ajuz}»؟`,
+    qs.push({ kind:t('qMeaning'), prompt:`${tag}${t('pMeaning',{x:`${b.sadr} * ${b.ajuz}`})}`,
       options: shuffle([b.sharh, others[bi*2+6].sharh, others[bi*2+7].sharh, others[bi*2+8].sharh], r),
-      answer: b.sharh, explain: `من باب: ${b.bab}` });
+      answer: b.sharh, explain: t('fromBab',{bab:babName(b.bab)}) });
     const scrambled = shuffle(w, r).join(' ');
-    qs.push({ kind:'ترتيب الكلمات', prompt:`${tag}ما الترتيب الصحيح لكلمات صدر البيت؟`,
+    qs.push({ kind:t('qOrder'), prompt:`${tag}${t('pOrder')}`,
       options: shuffle([b.sadr, scrambled, [...w].reverse().join(' '),
         shuffle(w, r).join(' ')], r),
       answer: b.sadr, explain: `«${b.sadr} * ${b.ajuz}»` });
-    qs.push({ kind:'أول كلمة', prompt:`${tag}بأي كلمة يبدأ البيت «… ${b.ajuz}»؟`,
+    qs.push({ kind:t('qFirst'), prompt:`${tag}${t('pFirst',{x:b.ajuz})}`,
       options: shuffle([w[0], ...shuffle(levelWords.filter(x=>x!==w[0]), r).slice(0,3)], r),
       answer: w[0], explain: `«${b.sadr} * ${b.ajuz}»` });
-    qs.push({ kind:'آخر كلمة', prompt:`${tag}بأي كلمة ينتهي البيت «${b.sadr} …»؟`,
+    qs.push({ kind:t('qLast'), prompt:`${tag}${t('pLast',{x:b.sadr})}`,
       options: shuffle([aw[aw.length-1],
         ...shuffle(levelWords.filter(x=>x!==aw[aw.length-1]), r).slice(0,3)], r),
       answer: aw[aw.length-1], explain: `«${b.sadr} * ${b.ajuz}»` });
   });
   const b0 = lv.abyat[0];
-  qs.push({ kind:'صح أم خطأ', prompt:`صح أم خطأ؟ شرح البيت «${b0.sadr}…» هو: ${b0.sharh}`,
-    options:['صح','خطأ'], answer:'صح', explain: b0.sharh });
+  qs.push({ kind:t('qTrueFalse'), prompt:t('pTrue1',{x:b0.sadr,y:b0.sharh}),
+    options:[t('trueWord'),t('falseWord')], answer:t('trueWord'), explain: b0.sharh });
   const wrong = others[10];
-  qs.push({ kind:'صح أم خطأ', prompt:`صح أم خطأ؟ البيت «${b0.sadr}…» معناه: ${wrong.sharh}`,
-    options:['صح','خطأ'], answer:'خطأ', explain:`الصحيح: ${b0.sharh}` });
+  qs.push({ kind:t('qTrueFalse'), prompt:t('pTrue2',{x:b0.sadr,y:wrong.sharh}),
+    options:[t('trueWord'),t('falseWord')], answer:t('falseWord'), explain:t('correctIs',{x:b0.sharh}) });
   if (lv.abyat.length === 2) {
     const w1 = lv.abyat[1].sadr.split(' ')[0];
-    qs.push({ kind:'في أي بيت؟', prompt:`كلمة «${w1}» وردت في أي بيت من بيتي هذا المستوى؟`,
-      options:['البيت الأول','البيت الثاني'], answer:'البيت الثاني',
+    qs.push({ kind:t('qWhichBayt'), prompt:t('pWhichBayt',{x:w1}),
+      options:[t('firstBayt'),t('secondBayt')], answer:t('secondBayt'),
       explain:`«${lv.abyat[1].sadr} * ${lv.abyat[1].ajuz}»` });
   }
-  qs.push({ kind:'من أي باب؟', prompt:`بيتا هذا المستوى من باب:`,
-    options: shuffle([lv.bab, ...shuffle([...new Set(ABYAT.map(b=>b.bab))].filter(x=>x!==lv.bab), r).slice(0,3)], r),
-    answer: lv.bab, explain: SOURCE_HINT });
+  qs.push({ kind:t('qWhichBab'), prompt:t('pWhichBab'),
+    options: shuffle([babName(lv.bab), ...shuffle([...new Set(ABYAT.map(b=>b.bab))].filter(x=>x!==lv.bab), r).slice(0,3).map(babName)], r),
+    answer: babName(lv.bab), explain: SOURCE_HINT() });
   qs.forEach(q=>{ q.options=[...new Set(q.options)]; });
   return shuffle(qs.filter(q=>q.options.length>=2 && q.options.includes(q.answer)), r).slice(0, 10);
 }
-const SOURCE_HINT = 'راجع شرح البيتين في المستوى.';
+const SOURCE_HINT = () => t('reviewSharhHint');
 export const PASS = 70;
 export const levelPoints = (tasmee: number, quiz: number) => Math.round(tasmee*0.6 + quiz*0.4) * 2;
 export const starsFor = (tasmee: number, quiz: number) =>
@@ -111,22 +112,22 @@ export function makeCumulativeQuiz(upTo: number, attempt = 0): Q[] {
   for (const i of idx) {
     if (qs.length >= 15) break;
     const b = pool[i], o = othersOf(i), kind = qs.length % 5;
-    if (kind === 0) qs.push({ kind: 'إكمال البيت', prompt: `البيت ${i + 1}: أكمل: «${b.sadr} …»`,
+    if (kind === 0) qs.push({ kind: t('qComplete'), prompt: t('pCumComplete',{n:i+1,x:b.sadr}),
       options: shuffle([b.ajuz, ...o.slice(0, 3).map(x => x.ajuz)], r), answer: b.ajuz, explain: b.sharh });
-    else if (kind === 1) qs.push({ kind: 'معنى البيت', prompt: `ما معنى: «${b.sadr} * ${b.ajuz}»؟`,
-      options: shuffle([b.sharh, ...o.slice(0, 3).map(x => x.sharh)], r), answer: b.sharh, explain: `من باب: ${b.bab}` });
+    else if (kind === 1) qs.push({ kind: t('qMeaning'), prompt: t('pMeaning',{x:`${b.sadr} * ${b.ajuz}`}),
+      options: shuffle([b.sharh, ...o.slice(0, 3).map(x => x.sharh)], r), answer: b.sharh, explain: t('fromBab',{bab:babName(b.bab)}) });
     else if (kind === 2) { const w = b.sadr.split(' '); const cut = w[w.length - 1];
       const lw = [...new Set(pool.flatMap(x => `${x.sadr} ${x.ajuz}`.split(' ')))];
-      qs.push({ kind: 'الكلمة الناقصة', prompt: `ما الكلمة الناقصة؟ «${w.slice(0, -1).join(' ')} … ${b.ajuz}»`,
+      qs.push({ kind: t('qMissing'), prompt: t('pMissing',{x:`${w.slice(0, -1).join(' ')} … ${b.ajuz}`}),
         options: shuffle([cut, ...shuffle(lw.filter(x => x !== cut), r).slice(0, 3)], r), answer: cut, explain: b.sharh }); }
     else if (kind === 3 && i + 1 < upTo) { const nxt = pool[i + 1];
-      qs.push({ kind: 'البيت التالي', prompt: `ما البيت الذي يلي: «${b.sadr} * ${b.ajuz}»؟`,
+      qs.push({ kind: t('qNextBayt'), prompt: t('pNextBayt',{x:`${b.sadr} * ${b.ajuz}`}),
         options: shuffle([`${nxt.sadr} * ${nxt.ajuz}`,
           ...o.filter(x => x !== nxt).slice(0, 3).map(x => `${x.sadr} * ${x.ajuz}`)], r),
         answer: `${nxt.sadr} * ${nxt.ajuz}`, explain: nxt.sharh }); }
-    else qs.push({ kind: 'من أي باب؟', prompt: `البيت «${b.sadr}…» من باب:`,
-      options: shuffle([b.bab, ...shuffle([...new Set(ABYAT.map(x => x.bab))].filter(x => x !== b.bab), r).slice(0, 3)], r),
-      answer: b.bab, explain: b.sharh });
+    else qs.push({ kind: t('qWhichBab'), prompt: t('pCumBab',{x:b.sadr}),
+      options: shuffle([babName(b.bab), ...shuffle([...new Set(ABYAT.map(x => x.bab))].filter(x => x !== b.bab), r).slice(0, 3).map(babName)], r),
+      answer: babName(b.bab), explain: b.sharh });
   }
   qs.forEach(q => { q.options = [...new Set(q.options)]; });
   return qs.filter(q => q.options.length >= 2 && q.options.includes(q.answer));

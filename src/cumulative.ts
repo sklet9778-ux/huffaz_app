@@ -1,6 +1,7 @@
 // مستويات تراكمية بعد اكتمال كل باب: تسميع المحفوظ كاملاً من بداية المتن
 // إلى نهاية الباب + اختبار في المحفوظ كاملاً + اختبار نطق وحكم وسبب (100%).
 import { ABYAT } from './data';
+import { t, babName } from './i18n';
 import { PRON_TESTS, type PronTest, type PronWord } from './pron';
 
 export interface Bab { name: string; from: number; to: number } // أرقام أبيات 1-based شاملة
@@ -129,7 +130,7 @@ export function checkpointPron(cp: Checkpoint): PronTest | undefined {
     if (!added) break;
   }
   return {
-    title: `نطق وحكم تراكمي — كل ما حفظته حتى باب ${cp.bab}`,
+    title: t('cumPronTitle',{bab:babName(cp.bab)}),
     words: chosen.map((w, i) => {
       const { hukm, why } = hukmWhy(w.tag);
       return { ...w, hukm, why,

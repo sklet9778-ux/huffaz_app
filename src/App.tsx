@@ -7,6 +7,7 @@ import { checkPron } from './pron';
 import { AVATAR_GROUPS, DEFAULT_AVATAR, avatarById, isAvatarId } from './profile';
 import { backupCode, backupFileText, parseBackup } from './backup';
 import { checkForUpdate, dismissUpdate, type UpdateInfo } from './update';
+import { t, initLang, setLang, getLang, babName, comingName, comingInfo, catLabel, groupLabel, avatarLabel, type Lang } from './i18n';
 import { ADHKAR, CAT_LABELS, INTERVAL_PRESETS, adhkarDue, adhkarPool, clampInterval,
   dailyDue, dayStr, defaultReminders, nextDailyAt, nextDhikr,
   type DhikrCat, type ReminderSettings } from './reminders';
@@ -38,9 +39,9 @@ async function notify(title: string, body: string, tag: string): Promise<boolean
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     if (reg) { await reg.showNotification(title, { body, tag, icon: 'icons/icon.svg',
-      badge: 'icons/icon.svg', dir: 'rtl', lang: 'ar' } as NotificationOptions); return true; }
+      badge: 'icons/icon.svg', dir: getLang()==='ar'?'rtl':'ltr', lang: getLang() } as NotificationOptions); return true; }
   } catch { /* نجرّب المباشر */ }
-  try { new Notification(title, { body, tag, dir: 'rtl', lang: 'ar' }); return true; } catch { return false; }
+  try { new Notification(title, { body, tag, dir: getLang()==='ar'?'rtl':'ltr', lang: getLang() }); return true; } catch { return false; }
 }
 /** حفظ إعدادات التذكير في كاش يقرأه السيرفس ووركر عند Periodic Background Sync. */
 async function cacheReminderSettings(r: ReminderSettings, extra: object) {
@@ -94,10 +95,36 @@ async function playAbyat(baytNos: number[], rate: number, onDone: () => void) {
   if (token === playToken) { currentAudio = null; onDone(); }
 }
 
+type Tab = 'home'|'progress'|'adhkar'|'me';
+type Phase = 'learn'|'tasmee'|'quiz'|'pron'|'result';
+interface Route { tab: Tab; level: number | null; phase: Phase }
 export default function App() {
   const [st, setSt] = useState<State>(load);
-  const [tab, setTab] = useState<'home'|'progress'|'adhkar'|'me'>('home');
-  const [level, setLevel] = useState<number | null>(null);
+  const [lang, setLangState] = useState<Lang>(() => initLang());
+  const changeLang = (l: Lang) => { setLang(l); setLangState(l); };
+  const [route, setRoute] = useState<Route>({ tab: 'home', level: null, phase: 'learn' });
+  const tab = route.tab, level = route.level;
+  const routeRef = useRef(route); routeRef.current = route;
+  // تاريخ تنقّل داخل التطبيق: زر رجوع الهاتف/المتصفح يرجع للشاشة السابقة،
+  // ولا يخرج من التطبيق إلا من الشاشة الرئيسية.
+  useEffect(() => {
+    history.replaceState({ huffaz: routeRef.current }, '');
+    const onPop = (e: PopStateEvent) => {
+      const r = (e.state && e.state.huffaz) as Route | undefined;
+      if (r) setRoute(r);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const navigate = (patch: Partial<Route>) => {
+    const next = { ...routeRef.current, ...patch };
+    if (JSON.stringify(next) === JSON.stringify(routeRef.current)) return;
+    routeRef.current = next; setRoute(next);
+    history.pushState({ huffaz: next }, '');
+  };
+  const setTab = (tb: Tab) => navigate({ tab: tb, level: null, phase: 'learn' });
+  const setLevel = (id: number | null) => navigate({ level: id, phase: 'learn' });
+  const setPhase = (ph: Phase) => navigate({ phase: ph });
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(st)); }, [st]);
   const doneCount = SEQUENCE.filter(id => st.levels[id]?.done).length;
   const pct = Math.round(doneCount / SEQUENCE.length * 100);
@@ -117,15 +144,15 @@ export default function App() {
       const s = stRef.current, r = s.reminders, now = new Date();
       if (dailyDue(r, now)) {
         const cur = SEQUENCE.find(id => !s.levels[id]?.done) ?? SEQUENCE[SEQUENCE.length - 1];
-        const title = '📖 حُفَّاظ المُتون — وقت الحفظ';
-        const body = `واصل حفظك في تحفة الأطفال${s.streak ? `، سلسلتك ${s.streak} يوم 🔥 لا تقطعها` : ''}. بيتان فقط اليوم!`;
+        const title = t('dailyNotifTitle');
+        const body = t('dailyNotifBody', { streak: s.streak ? t('dailyStreak',{n:s.streak}) : '' });
         const sent = await notify(title, body, 'huffaz-daily');
         if (!sent && document.visibilityState === 'visible') setBanner({ title, body });
         setSt(prev => ({ ...prev, reminders: { ...prev.reminders, lastDailyFired: dayStr(now) } }));
       }
       if (adhkarDue(r, now)) {
         const d = nextDhikr(r);
-        const title = `📿 ${CAT_LABELS[d.cat]}`;
+        const title = `📿 ${catLabel(d.cat, CAT_LABELS[d.cat])}`;
         const body = `${d.text}\n${d.virtue} (${d.source})`;
         const sent = await notify(title, body, 'huffaz-dhikr');
         if (!sent && document.visibilityState === 'visible') setBanner({ title, body });
@@ -134,10 +161,10 @@ export default function App() {
       }
     };
     check();
-    const t = setInterval(check, 20_000);
+    const timer = setInterval(check, 20_000);
     const onVis = () => { if (document.visibilityState === 'visible') check(); };
     document.addEventListener('visibilitychange', onVis);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVis); };
   }, []);
 
   useEffect(() => {
@@ -145,7 +172,7 @@ export default function App() {
     const cur = SEQUENCE.find(id => !st.levels[id]?.done) ?? SEQUENCE[SEQUENCE.length - 1];
     scheduleNativeReminders(r, cur);
     cacheReminderSettings(r, { currentLevel: cur, streak: st.streak,
-      pool: adhkarPool(r).map(d => ({ text: d.text, cat: CAT_LABELS[d.cat], source: d.source, virtue: d.virtue })) });
+      pool: adhkarPool(r).map(d => ({ text: d.text, cat: catLabel(d.cat, CAT_LABELS[d.cat]), source: d.source, virtue: d.virtue })) });
     (async () => {
       try {
         const reg: any = await navigator.serviceWorker?.getRegistration();
@@ -160,9 +187,9 @@ export default function App() {
         // Notification Triggers (TimestampTrigger): تجريبية، نستخدمها فقط إن وُجدت فعلاً
         const TT = (window as any).TimestampTrigger;
         if (TT && r.dailyEnabled && 'Notification' in window && Notification.permission === 'granted') {
-          await reg.showNotification('📖 حُفَّاظ المُتون — وقت الحفظ', {
-            body: `واصل حفظك في تحفة الأطفال. بيتان فقط اليوم!`,
-            tag: 'huffaz-daily-scheduled', dir: 'rtl', lang: 'ar', icon: 'icons/icon.svg',
+          await reg.showNotification(t('dailyNotifTitle'), {
+            body: t('dailyNotifBody', { streak: '' }),
+            tag: 'huffaz-daily-scheduled', dir: getLang()==='ar'?'rtl':'ltr', lang: getLang(), icon: 'icons/icon.svg',
             showTrigger: new TT(nextDailyAt(r, new Date()).getTime()),
           } as any).catch(() => {});
         }
@@ -196,7 +223,8 @@ export default function App() {
     });
   };
 
-  if (level) return <LevelScreen key={level} id={level} st={st} back={() => setLevel(null)}
+  if (level) return <LevelScreen key={level} id={level} st={st} phase={route.phase} setPhase={setPhase}
+    back={() => history.back()}
     goNext={() => { const i = SEQUENCE.indexOf(level);
       setLevel(SEQUENCE[Math.min(i + 1, SEQUENCE.length - 1)]); }}
     onDone={(t:number,q:number,pr:number,m:string[])=>saveResult(level,t,q,pr,m)} sound={st.sound} />;
@@ -204,35 +232,35 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <button className="gear avatar-btn" aria-label="حسابي" onClick={()=>setTab('me')}>{avatarById(st.avatar).symbol}</button>
-        <div className="title"><h1>حُفَّاظ المُتون</h1><p>احفظ المتون خطوة بخطوة</p></div>
+        <button className="gear avatar-btn" aria-label={t('account')} onClick={()=>setTab('me')}>{avatarById(st.avatar).symbol}</button>
+        <div className="title"><h1>{t('appName')}</h1><p>{t('tagline')}</p></div>
         <div className="logo">📖</div>
       </header>
 
       {banner && <div className="banner" role="status">
-        <button className="banner-x" aria-label="إغلاق" onClick={()=>setBanner(null)}>✕</button>
+        <button className="banner-x" aria-label={t('close')} onClick={()=>setBanner(null)}>✕</button>
         <b>{banner.title}</b><p>{banner.body}</p></div>}
 
       {updateInfo && <div className="banner" role="status">
-        <button className="banner-x" aria-label="إغلاق تنبيه التحديث"
+        <button className="banner-x" aria-label={t('closeUpdate')}
           onClick={()=>{ dismissUpdate(updateInfo.versionCode); setUpdateInfo(null); }}>✕</button>
-        <b>⬆️ يتوفر تحديث جديد — إصدار {updateInfo.versionName}</b>
-        <p>{updateInfo.notes || 'نزّل الإصدار الجديد وثبّته فوق الحالي، وتقدّمك محفوظ.'}</p>
+        <b>{t('updateAvailable',{v:updateInfo.versionName})}</b>
+        <p>{t('updateNotes')}</p>
         <p className="update-actions"><a className="primary update-btn" href={updateInfo.downloadUrl}
-          target="_blank" rel="noreferrer">تنزيل التحديث</a></p></div>}
+          target="_blank" rel="noreferrer">{t('downloadUpdate')}</a></p></div>}
 
       {tab === 'home' && <>
         <section className="hero">
-          <div className="ring" style={{'--p': pct} as any}><b>{pct}%</b><span>أنجزت</span></div>
-          <div><small>تقدّمك الكلي في تحفة الأطفال</small>
-            <h2>{doneCount} من {SEQUENCE.length} مستوى</h2>
-            <p>{doneCount===0 ? 'ابدأ بالمستوى الأول، بيتين فقط اليوم 🌱' : 'استمر، أنت على الطريق الصحيح'}</p>
-            <p className="chips">⭐ {st.points} نقطة &nbsp; 🔥 {st.streak} يوم &nbsp; 🎯 هدف اليوم: {st.today===todayStr()?st.todayCount:0}/{st.dailyGoal}</p>
+          <div className="ring" style={{'--p': pct} as any}><b>{pct}%</b><span>{t('completed')}</span></div>
+          <div><small>{t('overallProgress')}</small>
+            <h2>{t('levelsOf',{a:doneCount,b:SEQUENCE.length})}</h2>
+            <p>{doneCount===0 ? t('startFirst') : t('keepGoing')}</p>
+            <p className="chips">⭐ {st.points} {t('points')} &nbsp; 🔥 {st.streak} {t('days')} &nbsp; 🎯 {t('todayGoal')}: {st.today===todayStr()?st.todayCount:0}/{st.dailyGoal}</p>
           </div>
           <div className="bar"><i style={{width: pct+'%'}}/></div>
         </section>
 
-        <div className="rowhead"><h3>متن تحفة الأطفال</h3><span>{SEQUENCE.length} مستوى • وبعد كل باب مستوى تراكمي</span></div>
+        <div className="rowhead"><h3>{t('matnTitle')}</h3><span>{t('levelsCum',{n:SEQUENCE.length})}</span></div>
         {SEQUENCE.map(id => {
           const cp = checkpointById(id);
           const l = cp ? null : LEVELS[id - 1];
@@ -242,36 +270,36 @@ export default function App() {
             onClick={()=>{beep('tap',st.sound); setLevel(id);}}>
             <span className="num">{cp ? '🏆' : id}</span>
             <span className="grow"><b>{cp
-              ? `مستوى تراكمي — باب ${cp.bab}`
-              : `المستوى ${id} — ${l!.bab}`}</b>
+              ? t('cumulativeLevel',{bab:babName(cp.bab)})
+              : t('levelN',{n:id,bab:babName(l!.bab)})}</b>
               <small>{cp
-                ? `تسميع المحفوظ كاملاً (الأبيات 1–${cp.upTo}) + اختبار فيه${cp.hasPron ? ' + نطق وحكم وسبب 100%' : ''}`
-                : `البيتان ${(id-1)*2+1}–${(id-1)*2+l!.abyat.length} • تسميع + اختبار 70%${pron ? ' + اختبار نطق 100%' : ''}`}
-              {s ? ` • تسميع ${s.tasmee}% • اختبار ${s.quiz}%${pron ? ` • نطق ${s.pron ?? 0}%` : ''} ${'★'.repeat(starsFor(s.tasmee,s.quiz))}` : ''}</small></span>
+                ? t('cumDesc',{n:cp.upTo,pron:cp.hasPron?t('cumPron'):''})
+                : t('levelDesc',{a:(id-1)*2+1,b:(id-1)*2+l!.abyat.length,pron:pron?t('pron100'):''})}
+              {s ? ` • ${t('tasmeeShort')} ${s.tasmee}% • ${t('quizShort')} ${s.quiz}%${pron ? ` • ${t('pronShort')} ${s.pron ?? 0}%` : ''} ${'★'.repeat(starsFor(s.tasmee,s.quiz))}` : ''}</small></span>
             {s?.done ? <span className="check">✓</span>
-             : isCur ? <span className="go">متابعة ‹</span> : <span className="lock">🔒</span>}
+             : isCur ? <span className="go">{t('continueBtn')} {getLang()==='ar'?'‹':'›'}</span> : <span className="lock">🔒</span>}
           </button>;
         })}
 
-        <div className="rowhead"><h3>متون قادمة</h3><span>تُضاف تباعاً</span></div>
+        <div className="rowhead"><h3>{t('comingTitle')}</h3><span>{t('comingSoon')}</span></div>
         {COMING.map((c,i)=><div key={c.name} className="card dim">
           <span className="num soft">{i+2}</span>
-          <span className="grow"><b>{c.name}</b><small>{c.info}</small></span><span className="lock">🔒</span></div>)}
-        <p className="src">{SOURCE}</p>
+          <span className="grow"><b>{comingName(c)}</b><small>{comingInfo(c)}</small></span><span className="lock">🔒</span></div>)}
+        <p className="src">{t('sourceLine')}</p>
       </>}
 
       {tab === 'progress' && <Progress st={st} setSt={setSt} openLevel={(id:number)=>setLevel(id)} unlocked={unlocked} />}
       {tab === 'adhkar' && <section className="page">
-        <h2>📿 الأذكار والمسبحة</h2>
+        <h2>{t('adhkarTitle')}</h2>
         <TasbihCard st={st} setSt={setSt} goSettings={()=>setTab('me')} />
       </section>}
-      {tab === 'me' && <Me st={st} setSt={setSt} />}
+      {tab === 'me' && <Me st={st} setSt={setSt} lang={lang} changeLang={changeLang} />}
 
       <nav>
-        <button className={tab==='home'?'on':''} onClick={()=>setTab('home')}>⌂<span>الرئيسية</span></button>
-        <button className={tab==='progress'?'on':''} onClick={()=>setTab('progress')}>📊<span>تقدّمي</span></button>
-        <button className={tab==='adhkar'?'on':''} onClick={()=>setTab('adhkar')}>📿<span>المسبحة</span></button>
-        <button className={tab==='me'?'on':''} onClick={()=>setTab('me')}>👤<span>حسابي</span></button>
+        <button className={tab==='home'?'on':''} onClick={()=>setTab('home')}>⌂<span>{t('home')}</span></button>
+        <button className={tab==='progress'?'on':''} onClick={()=>setTab('progress')}>📊<span>{t('progressTab')}</span></button>
+        <button className={tab==='adhkar'?'on':''} onClick={()=>setTab('adhkar')}>📿<span>{t('tasbihTab')}</span></button>
+        <button className={tab==='me'?'on':''} onClick={()=>setTab('me')}>👤<span>{t('account')}</span></button>
       </nav>
     </div>
   );
@@ -285,21 +313,21 @@ function TasbihCard({st, setSt, goSettings}: any) {
     setSt({ ...st, tasbih: { ...st.tasbih, count: st.tasbih.count + 1,
       todayTotal: todayTotal + 1, day: todayStr() } }); };
   return <section className="tasbih">
-    <div className="rowhead" style={{margin:'0 0 6px'}}><h3>📿 سبحة الأذكار</h3>
-      <span>اليوم: {todayTotal} ذكراً</span></div>
+    <div className="rowhead" style={{margin:'0 0 6px'}}><h3>{t('tasbihTitle')}</h3>
+      <span>{t('todayDhikr',{n:todayTotal})}</span></div>
     <p className="dhikr">{d.text}</p>
     <p className="hint" style={{textAlign:'center'}}>{d.virtue} <br/>({d.source})</p>
-    <button className="tasbih-btn" onClick={tap} aria-label="عدّ الذكر">
-      <b>{st.tasbih.count}</b><span>من {st.tasbih.target} — اضغط للعدّ</span></button>
+    <button className="tasbih-btn" onClick={tap} aria-label={t('countAria')}>
+      <b>{st.tasbih.count}</b><span>{t('tapCount',{n:st.tasbih.target})}</span></button>
     <div className="tools" style={{justifyContent:'center'}}>
       {[33,100].map(n=><button key={n} className={st.tasbih.target===n?'on':''}
-        onClick={()=>setSt({...st, tasbih:{...st.tasbih, target:n, count:0}})}>هدف {n}</button>)}
-      <button onClick={()=>setSt({...st, tasbih:{...st.tasbih, count:0}})}>تصفير</button>
-      <button onClick={()=>setSt({...st, tasbih:{...st.tasbih, count:0, index:st.tasbih.index+1}})}>ذكر آخر ↻</button>
+        onClick={()=>setSt({...st, tasbih:{...st.tasbih, target:n, count:0}})}>{t('goalN',{n})}</button>)}
+      <button onClick={()=>setSt({...st, tasbih:{...st.tasbih, count:0}})}>{t('resetCount')}</button>
+      <button onClick={()=>setSt({...st, tasbih:{...st.tasbih, count:0, index:st.tasbih.index+1}})}>{t('anotherDhikr')}</button>
     </div>
     {!st.reminders.adhkarEnabled && !st.reminders.dailyEnabled &&
-      <p className="hint" style={{textAlign:'center'}}>داير التطبيق يذكّرك بالحفظ والأذكار كل فترة؟
-        <button className="linklike" onClick={goSettings}> فعّل التذكيرات من حسابي 🔔</button></p>}
+      <p className="hint" style={{textAlign:'center'}}>{t('enableRemindersQ')}
+        <button className="linklike" onClick={goSettings}> {t('enableRemindersLink')}</button></p>}
   </section>;
 }
 
@@ -320,71 +348,71 @@ function ReminderSettingsUI({st, setSt}: any) {
   };
   const test = async () => {
     const d = nextDhikr(r);
-    const ok = await notify(`📿 ${CAT_LABELS[d.cat]} — تجربة`,
+    const ok = await notify(`📿 ${catLabel(d.cat, CAT_LABELS[d.cat])} — ${t('testWord')}`,
       `${d.text}\n${d.virtue} (${d.source})`, 'huffaz-test');
-    if (!ok) alert('الإشعارات غير مفعّلة بعد — اضغط «فعّل إشعارات التلفون» واسمح بها.');
+    if (!ok) alert(t('notifNotEnabled'));
   };
   const toggleCat = (c: DhikrCat) => set({ categories: r.categories.includes(c)
     ? r.categories.filter(x => x !== c) : [...r.categories, c] });
   return <>
-    <h2>🔔 التذكيرات</h2>
+    <h2>{t('reminders')}</h2>
     <div className="rembox">
-      <p className="hint">إشعارات التلفون: {perm==='granted' ? 'مفعّلة ✓'
-        : perm==='denied' ? 'محظورة — فعّلها من إعدادات التطبيق في تلفونك'
-        : perm==='unsupported' ? 'غير مدعومة في هذا المتصفح'
-        : 'لسه ما اتفعّلت'}</p>
+      <p className="hint">{t('notifState',{s: perm==='granted' ? t('permGranted')
+        : perm==='denied' ? t('permDenied')
+        : perm==='unsupported' ? t('permUnsupported')
+        : t('permDefault')})}</p>
       {perm !== 'granted' && perm !== 'unsupported' &&
-        <button className="primary" onClick={askPerm}>فعّل إشعارات التلفون</button>}
-      {perm === 'granted' && <button className="ghost" onClick={test}>جرّب إشعاراً هسي</button>}
+        <button className="primary" onClick={askPerm}>{t('enableNotif')}</button>}
+      {perm === 'granted' && <button className="ghost" onClick={test}>{t('testNotif')}</button>}
       {isNative() && exactOk === false && <>
-        <p className="hint warn">المنبهات الدقيقة غير مسموحة بعد، فقد تتأخر التذكيرات عن موعدها المحدد.</p>
-        <button className="primary" onClick={openExactAlarmSettings}>اسمح بالمنبهات الدقيقة</button></>}
-      <p className="hint">📿 وكل مرة تفتح تلفونك حيجيك إشعار بذكر وارد عن النبي ﷺ بالتناوب.</p>
+        <p className="hint warn">{t('exactAlarmWarn')}</p>
+        <button className="primary" onClick={openExactAlarmSettings}>{t('allowExact')}</button></>}
+      <p className="hint">{t('unlockNote')}</p>
 
-      <h3>📖 التذكير اليومي بالحفظ</h3>
+      <h3>{t('dailyReminder')}</h3>
       <label className="switch"><input type="checkbox" checked={r.dailyEnabled}
         onChange={e=>set({dailyEnabled:e.target.checked, lastDailyFired:''})}/>
-        ذكّرني كل يوم أكمّل حفظي ومراجعتي</label>
-      {r.dailyEnabled && <label>وقت التذكير
+        {t('dailyLabel')}</label>
+      {r.dailyEnabled && <label>{t('reminderTime')}
         <input type="time" value={r.dailyTime}
           onChange={e=>set({dailyTime:e.target.value, lastDailyFired:''})}/></label>}
 
-      <h3>📿 تذكيرات الأذكار</h3>
+      <h3>{t('adhkarReminders')}</h3>
       <label className="switch"><input type="checkbox" checked={r.adhkarEnabled}
         onChange={e=>set({adhkarEnabled:e.target.checked, lastAdhkarAt:Date.now()})}/>
-        ذكّرني بذكر وارد عن النبي ﷺ كل فترة</label>
+        {t('adhkarLabel')}</label>
       {r.adhkarEnabled && <>
-        <p className="hint">التذكير يظهر كل كم؟</p>
+        <p className="hint">{t('howOften')}</p>
         <div className="tools">
           {INTERVAL_PRESETS.map(n=><button key={n} className={r.intervalMin===n?'on':''}
             onClick={()=>set({intervalMin:n, lastAdhkarAt:Date.now()})}>
-            {n<60 ? `كل ${n} دقيقة` : n===60 ? 'كل ساعة' : `كل ${n/60} ساعتين`}</button>)}
+            {n<60 ? t('everyMin',{n}) : n===60 ? t('everyHour') : t('every2h')}</button>)}
         </div>
-        <label>أو مدة من عندك (بالدقائق، من 5 إلى 1440)
+        <label>{t('customInterval')}
           <span className="inline"><input type="number" min={5} max={1440} value={custom}
-            onChange={e=>setCustom(e.target.value)} placeholder="مثال: 45"/>
+            onChange={e=>setCustom(e.target.value)} placeholder={t('customPh')}/>
           <button className="ghost" onClick={()=>{ if(custom) set({intervalMin:clampInterval(+custom), lastAdhkarAt:Date.now()}); }}>
-            طبّق</button></span></label>
-        <p className="hint">المدة الحالية: كل {r.intervalMin} دقيقة، والأذكار تتناوب من الأنواع المختارة:</p>
+            {t('apply')}</button></span></label>
+        <p className="hint">{t('currentInterval',{n:r.intervalMin})}</p>
         <div className="tools">
           {(Object.keys(CAT_LABELS) as DhikrCat[]).map(c=>
             <button key={c} className={r.categories.includes(c)?'on':''} onClick={()=>toggleCat(c)}>
-              {r.categories.includes(c)?'✓ ':''}{CAT_LABELS[c]}</button>)}
+              {r.categories.includes(c)?'✓ ':''}{catLabel(c, CAT_LABELS[c])}</button>)}
         </div>
-        {r.categories.length===0 && <p className="hint warn">اختار نوعاً واحداً على الأقل عشان تصلك الأذكار.</p>}
-        <p className="hint">{ADHKAR.filter(d=>r.categories.includes(d.cat)).length} ذكراً موثقاً بمصدره في اختياراتك، يظهر المصدر مع كل تذكير.</p>
+        {r.categories.length===0 && <p className="hint warn">{t('pickOneCat')}</p>}
+        <p className="hint">{t('adhkarCount',{n:ADHKAR.filter(d=>r.categories.includes(d.cat)).length})}</p>
       </>}
 
-      <h3>🌙 ساعات الهدوء</h3>
+      <h3>{t('quietHours')}</h3>
       <label className="switch"><input type="checkbox" checked={r.quietEnabled}
         onChange={e=>set({quietEnabled:e.target.checked})}/>
-        لا تذكيرات في وقت النوم</label>
+        {t('quietLabel')}</label>
       {r.quietEnabled && <div className="inline">
-        <label>من<input type="time" value={r.quietFrom} onChange={e=>set({quietFrom:e.target.value})}/></label>
-        <label>إلى<input type="time" value={r.quietTo} onChange={e=>set({quietTo:e.target.value})}/></label>
+        <label>{t('from')}<input type="time" value={r.quietFrom} onChange={e=>set({quietFrom:e.target.value})}/></label>
+        <label>{t('to')}<input type="time" value={r.quietTo} onChange={e=>set({quietTo:e.target.value})}/></label>
       </div>}
 
-      <p className="hint">ثبّت التطبيق على الشاشة الرئيسية عشان توصلك التذكيرات في مواعيدها.</p>
+      <p className="hint">{t('installHint')}</p>
     </div>
   </>;
 }
@@ -394,30 +422,30 @@ function Progress({st, setSt, openLevel, unlocked}: any) {
   const due = LEVELS.filter(l => st.levels[l.id]?.done &&
     (!st.levels[l.id].lastReview || (Date.now()-Date.parse(st.levels[l.id].lastReview!)) > 2*864e5));
   return <section className="page">
-    <h2>🏆 لوحة التقدم — أعلى 10</h2>
-    {!st.name && <p className="hint">اكتب اسمك في «حسابي» عشان تظهر نقاطك في اللوحة.</p>}
-    {top.length===0 ? <p className="hint">لسه ما في نقاط مسجلة — أكمل أول مستوى وابدأ اللوحة بنفسك 🤍</p> :
-      <ol className="board">{top.map((p,i)=><li key={p.name}><span>{['🥇','🥈','🥉'][i]||`${i+1}.`} {avatarById(p.avatar).symbol} {p.name}</span><b>{p.points} نقطة</b></li>)}</ol>}
-    <p className="hint">واصل الحفظ والمراجعة عشان تتقدم في اللوحة 🏆</p>
+    <h2>{t('boardTitle')}</h2>
+    {!st.name && <p className="hint">{t('writeNameHint')}</p>}
+    {top.length===0 ? <p className="hint">{t('noPoints')}</p> :
+      <ol className="board">{top.map((p,i)=><li key={p.name}><span>{['🥇','🥈','🥉'][i]||`${i+1}.`} {avatarById(p.avatar).symbol} {p.name}</span><b>{p.points} {t('points')}</b></li>)}</ol>}
+    <p className="hint">{t('boardHint')}</p>
 
-    <h2>🔁 مراجعة مستحقة</h2>
-    {due.length===0 ? <p className="hint">ما في مراجعة مستحقة هسي — أحسنت!</p> :
+    <h2>{t('reviewDue')}</h2>
+    {due.length===0 ? <p className="hint">{t('noReview')}</p> :
       due.slice(0,5).map(l=><button key={l.id} className="card" disabled={!unlocked(l.id)} onClick={()=>openLevel(l.id)}>
-        <span className="num">{l.id}</span><span className="grow"><b>مراجعة المستوى {l.id} — {l.bab}</b>
-        <small>آخر مراجعة: {st.levels[l.id].lastReview||'—'}</small></span><span className="go">راجع ‹</span></button>)}
+        <span className="num">{l.id}</span><span className="grow"><b>{t('reviewLevel',{n:l.id,bab:babName(l.bab)})}</b>
+        <small>{t('lastReview',{d:st.levels[l.id].lastReview||'—'})}</small></span><span className="go">{t('reviewBtn')} {getLang()==='ar'?'‹':'›'}</span></button>)}
 
-    <h2>✏️ كلمات أخطأت فيها</h2>
-    {st.mistakes.length===0 ? <p className="hint">لا أخطاء مسجلة بعد.</p> :
+    <h2>{t('mistakesTitle')}</h2>
+    {st.mistakes.length===0 ? <p className="hint">{t('noMistakes')}</p> :
       <p className="mistakes">{st.mistakes.slice(0,30).map((m:string)=><span key={m}>{m}</span>)}</p>}
-    <button className="ghost" onClick={()=>setSt({...st, mistakes:[]})}>مسح قائمة الأخطاء</button>
+    <button className="ghost" onClick={()=>setSt({...st, mistakes:[]})}>{t('clearMistakes')}</button>
 
-    <h2>🎖️ أوسمتي</h2>
-    <p className="mistakes">{['أول مستوى','خمسة مستويات','تسميع متقن 100%','سلسلة 3 أيام','ختم التحفة'].map(b=>
-      <span key={b} className={st.badges.includes(b)?'won':''}>{st.badges.includes(b)?'🏅':'🔒'} {b}</span>)}</p>
+    <h2>{t('badgesTitle')}</h2>
+    <p className="mistakes">{[['أول مستوى','badge1'],['خمسة مستويات','badge5'],['تسميع متقن 100%','badgePerfect'],['سلسلة 3 أيام','badgeStreak'],['ختم التحفة','badgeKhatm']].map(([b,k])=>
+      <span key={b} className={st.badges.includes(b)?'won':''}>{st.badges.includes(b)?'🏅':'🔒'} {t(k)}</span>)}</p>
   </section>;
 }
 
-function Me({st, setSt}: any) {
+function Me({st, setSt, lang, changeLang}: any) {
   const [name, setName] = useState(st.name);
   const [msg, setMsg] = useState('');
   const [restoreText, setRestoreText] = useState('');
@@ -439,75 +467,78 @@ function Me({st, setSt}: any) {
     a.href = URL.createObjectURL(blob);
     a.download = 'huffaz-backup.json'; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    setMsg('نزلت نسختك الاحتياطية 🤍 احفظ الملف في مكان آمن.');
+    setMsg(t('backupDownloaded'));
   };
   const copyCode = async () => {
     try { await navigator.clipboard.writeText(backupCode(st));
-      setMsg('اتنسخ رمز الاستعادة 🤍 الصقه واحفظه عندك، وبيهو ترجع تقدمك في أي جهاز.');
+      setMsg(t('codeCopied'));
     } catch { setRestoreText(backupCode(st));
-      setMsg('انسخ الرمز الظاهر تحت واحفظه عندك.'); }
+      setMsg(t('codeCopyFail')); }
   };
   const restore = (text: string) => {
     const restored = parseBackup(text);
-    if (!restored) { setMsg('الرمز أو الملف ده ما صاح، تأكد وجرّب تاني.'); return; }
-    if (!confirm('استعادة النسخة الاحتياطية؟ حيحل تقدمها محل تقدمك الحالي.')) return;
+    if (!restored) { setMsg(t('restoreInvalid')); return; }
+    if (!confirm(t('restoreConfirm'))) return;
     const merged = { ...fresh(), ...restored } as State;
     if (!isAvatarId(merged.avatar)) merged.avatar = DEFAULT_AVATAR;
     merged.reminders = { ...defaultReminders(), ...(merged.reminders || {}) };
     setSt(merged); setName(merged.name || '');
-    setMsg('رجع تقدمك بنجاح 🤍 أهلاً بعودتك!');
+    setMsg(t('restoreDone'));
   };
   return <section className="page">
-    <h2>👤 حسابي</h2>
+    <h2>👤 {t('account')}</h2>
     <div className="profile-card">
       <span className="profile-avatar">{avatarById(st.avatar).symbol}</span>
-      <span className="grow"><b>{st.name || 'طالب العلم'}</b>
-      <small>⭐ {st.points} نقطة • 🔥 {st.streak} يوم</small></span>
+      <span className="grow"><b>{st.name || t('student')}</b>
+      <small>⭐ {st.points} {t('points')} • 🔥 {st.streak} {t('days')}</small></span>
     </div>
-    <label>اسمك (يظهر في لوحة التقدم)<input value={name} onChange={e=>setName(e.target.value)} placeholder="مثال: أمّ أوّاب"/></label>
-    <button className="primary" onClick={()=>{ saveProfile({ name: name.trim() }); setMsg('اتحفظ اسمك 🤍'); }}>حفظ الاسم</button>
+    <label>{t('yourName')}<input value={name} onChange={e=>setName(e.target.value)} placeholder={t('namePh')}/></label>
+    <button className="primary" onClick={()=>{ saveProfile({ name: name.trim() }); setMsg(t('nameSaved')); }}>{t('saveName')}</button>
 
-    <h3 className="me-h">رمز ملفك الشخصي</h3>
+    <h3 className="me-h">{t('avatarTitle')}</h3>
     {AVATAR_GROUPS.map(g => <div key={g.id} className="avatar-group">
-      <small>{g.label}</small>
+      <small>{groupLabel(g.id, g.label)}</small>
       <div className="avatar-row">{g.avatars.map(a =>
-        <button key={a.id} aria-label={`${g.label} — ${a.label}`}
+        <button key={a.id} aria-label={`${groupLabel(g.id, g.label)} — ${avatarLabel(a.id, a.label)}`}
           className={'avatar-pick' + (st.avatar === a.id ? ' on' : '')}
           onClick={()=>saveProfile({ avatar: a.id })}>{a.symbol}</button>)}</div>
     </div>)}
 
-    <h3 className="me-h">💾 حفظ تقدمك واستعادته</h3>
-    <p className="hint">عشان تقدمك يفضل ثابت حتى لو حذفت التطبيق أو غيّرت تلفونك،
-      احفظ نسخة احتياطية: ملف تنزّله، أو رمز تنسخه وتحفظه عندك.
-      وبعد التثبيت من جديد استعدها من هنا فيرجع تقدمك كاملاً.</p>
+    <h3 className="me-h">{t('backupTitle')}</h3>
+    <p className="hint">{t('backupHint')}</p>
     <div className="tools">
-      <button onClick={downloadBackup}>⬇️ تنزيل نسخة احتياطية</button>
-      <button onClick={copyCode}>📋 نسخ رمز الاستعادة</button>
+      <button onClick={downloadBackup}>{t('downloadBackup')}</button>
+      <button onClick={copyCode}>{t('copyCode')}</button>
     </div>
-    <label>استعادة من رمز
+    <label>{t('restoreFromCode')}
       <textarea rows={3} value={restoreText} onChange={e=>setRestoreText(e.target.value)}
-        placeholder="الصق رمز الاستعادة هنا"/></label>
+        placeholder={t('restorePh')}/></label>
     <div className="tools">
-      <button onClick={()=>restore(restoreText)}>استعادة الرمز</button>
-      <button onClick={()=>fileRef.current?.click()}>📁 استعادة من ملف</button>
+      <button onClick={()=>restore(restoreText)}>{t('restoreCodeBtn')}</button>
+      <button onClick={()=>fileRef.current?.click()}>{t('restoreFileBtn')}</button>
       <input ref={fileRef} type="file" accept=".json,application/json" hidden
         onChange={async e=>{ const f = e.target.files?.[0]; if (f) restore(await f.text()); e.target.value=''; }}/>
     </div>
     {msg && <p className="hint" role="status">{msg}</p>}
 
     <label className="switch"><input type="checkbox" checked={st.sound}
-      onChange={e=>setSt({...st, sound:e.target.checked})}/> المؤثرات الصوتية (بدون موسيقى)</label>
-    <label>هدفك اليومي (مستويات)
+      onChange={e=>setSt({...st, sound:e.target.checked})}/> {t('soundLabel')}</label>
+    <label>{t('dailyGoalLabel')}
       <select value={st.dailyGoal} onChange={e=>setSt({...st, dailyGoal:+e.target.value})}>
         {[1,2,3].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+    <h3 className="me-h">{t('language')}</h3>
+    <div className="tools">
+      <button className={lang==='ar'?'on':''} onClick={()=>changeLang('ar')}>العربية</button>
+      <button className={lang==='en'?'on':''} onClick={()=>changeLang('en')}>English</button>
+    </div>
     <ReminderSettingsUI st={st} setSt={setSt} />
-    <p className="hint">تقدّمك ونقاطك محفوظة، واصِل الحفظ خطوة بخطوة 🌱</p>
-    <button className="ghost danger" onClick={()=>{ if(confirm('مسح كل التقدم؟')) { localStorage.removeItem(KEY); location.reload(); }}}>تصفير التقدم</button>
-    <p className="src">{SOURCE}</p>
+    <p className="hint">{t('keepProgress')}</p>
+    <button className="ghost danger" onClick={()=>{ if(confirm(t('resetConfirm'))) { localStorage.removeItem(KEY); location.reload(); }}}>{t('resetProgress')}</button>
+    <p className="src">{t('sourceLine')}</p>
   </section>;
 }
 
-function LevelScreen({id, st, back, goNext, onDone, sound}: any) {
+function LevelScreen({id, st, back, goNext, onDone, sound, phase, setPhase}: any) {
   const cp = checkpointById(id);
   const lv = cp ? { id, bab: cp.bab, abyat: ABYAT.slice(0, cp.upTo) } : LEVELS[id-1];
   const chunks = cp ? cumulativeChunks(cp.upTo)
@@ -515,7 +546,6 @@ function LevelScreen({id, st, back, goNext, onDone, sound}: any) {
          text: lv.abyat.map(b=>`${b.sadr} ${b.ajuz}`).join(' ') }];
   const [chunkIdx, setChunkIdx] = useState(0);
   const [chunkGrades, setChunkGrades] = useState<any[]>([]);
-  const [phase, setPhase] = useState<'learn'|'tasmee'|'quiz'|'pron'|'result'>('learn');
   const [hide, setHide] = useState(0); // 0 كامل،1 إخفاء كلمات،2 أوائل،3 مخفي
   const [tasmee, setTasmee] = useState<any>(null);
   const [quizScore, setQuizScore] = useState(0);
@@ -538,46 +568,43 @@ function LevelScreen({id, st, back, goNext, onDone, sound}: any) {
   };
   return <div className="app">
     <header><button className="gear" onClick={back}>›</button>
-      <div className="title"><h1>{cp ? `🏆 مستوى تراكمي — ${cp.bab}` : `المستوى ${id}`}</h1>
-        <p>{cp ? `تسميع واختبار في المحفوظ كاملاً: الأبيات 1–${cp.upTo}` : `${lv.bab} — تحفة الأطفال`}</p></div>
+      <div className="title"><h1>{cp ? t('cumHeader',{bab:babName(cp.bab)}) : t('levelHeader',{n:id})}</h1>
+        <p>{cp ? t('cumSub',{n:cp.upTo}) : t('levelSub',{bab:babName(lv.bab)})}</p></div>
       <div className="logo">📖</div></header>
 
     {phase==='learn' && cp && <section className="page">
       <div className="bayt">
-        <p className="verse">🏆 أكملت باب «{cp.bab}»</p>
-        <p className="sharh">هسي تسميع المحفوظ كاملاً من بداية المتن إلى البيت {cp.upTo}،
-          على {chunks.length} أجزاء (بيتان في كل جزء)، وبعده اختبار في المحفوظ كاملاً
-          {cp.hasPron ? '، وبعده اختبار نطق وحكم وسبب لازم فيه 100%' : ''}.
-          لازم 70% في التسميع والاختبار عشان تكمل.</p>
+        <p className="verse">{t('cumDoneBab',{bab:babName(cp.bab)})}</p>
+        <p className="sharh">{t('cumIntro',{n:cp.upTo,c:chunks.length,pron:cp.hasPron?t('cumIntroPron'):''})}</p>
         <div className="tools">
           <button className={playing==='all'?'on':''} onClick={()=>play('all',baytNos,1)}>
-            {playing==='all'?'⏹️ أوقف':'🔊 استمع للمحفوظ كاملاً'}</button>
+            {playing==='all'?t('stopBtn'):t('listenAll')}</button>
         </div>
       </div>
-      <button className="primary big" onClick={()=>setPhase('tasmee')}>🎙️ ابدأ التسميع التراكمي</button>
+      <button className="primary big" onClick={()=>setPhase('tasmee')}>{t('startCum')}</button>
     </section>}
     {phase==='learn' && !cp && <section className="page">
       {lv.abyat.map((b,i)=><div key={i} className="bayt">
         <p className="verse">{mask(b.sadr)}<br/>{mask(b.ajuz)}</p>
         <p className="sharh">💡 {b.sharh}</p>
         <div className="tools">
-          <button className={playing===`b${i}`?'on':''} onClick={()=>play(`b${i}`,[baytNos[i]],1)}>{playing===`b${i}`?'⏹️ أوقف':'🔊 اسمع هذا البيت'}</button>
-          <button className={playing===`bs${i}`?'on':''} onClick={()=>play(`bs${i}`,[baytNos[i]],.65)}>{playing===`bs${i}`?'⏹️ أوقف':'🐢 ببطء'}</button>
+          <button className={playing===`b${i}`?'on':''} onClick={()=>play(`b${i}`,[baytNos[i]],1)}>{playing===`b${i}`?t('stopBtn'):t('listenBayt')}</button>
+          <button className={playing===`bs${i}`?'on':''} onClick={()=>play(`bs${i}`,[baytNos[i]],.65)}>{playing===`bs${i}`?t('stopBtn'):t('listenSlowShort')}</button>
         </div></div>)}
       <div className="tools">
-        <button className={playing==='all'?'on':''} onClick={()=>play('all',baytNos,1)}>{playing==='all'?'⏹️ أوقف':'🔊 استمع للبيتين'}</button>
-        <button className={playing==='slow'?'on':''} onClick={()=>play('slow',baytNos,.65)}>{playing==='slow'?'⏹️ أوقف':'🐢 استمع ببطء'}</button>
-        <button onClick={()=>setHide((hide+1)%4)}>🙈 إخفاء تدريجي ({['كامل','كلمة وكلمة','أوائل الكلمات','مخفي تماماً'][hide]})</button>
+        <button className={playing==='all'?'on':''} onClick={()=>play('all',baytNos,1)}>{playing==='all'?t('stopBtn'):t('listenTwo')}</button>
+        <button className={playing==='slow'?'on':''} onClick={()=>play('slow',baytNos,.65)}>{playing==='slow'?t('stopBtn'):t('listenSlow')}</button>
+        <button onClick={()=>setHide((hide+1)%4)}>{t('hideGradual',{s:t('hide'+hide)})}</button>
       </div>
-      <p className="hint">كرّر بصوت عالٍ 5 مرات، ثم أخفِ الكلمات تدريجياً حتى تسمع من ذاكرتك. بعدها التسميع ثم اختبار خليط — لازم 70% في كل واحد{pronTest ? `، وبعدهما اختبار نطق على حكم «${pronTest.title}» لازم فيه 100%` : ''} عشان يفتح المستوى البعديهو.</p>
-      <button className="primary big" onClick={()=>setPhase('tasmee')}>🎙️ ابدأ التسميع</button>
+      <p className="hint">{t('learnHint',{pron:pronTest?t('learnHintPron',{title:pronTest.title}):''})}</p>
+      <button className="primary big" onClick={()=>setPhase('tasmee')}>{t('startTasmee')}</button>
     </section>}
 
     {phase==='tasmee' && <Tasmee key={chunkIdx} expected={chunks[chunkIdx].text} sound={sound}
       label={chunks.length > 1
-        ? `الجزء ${chunkIdx+1} من ${chunks.length} — الأبيات ${chunks[chunkIdx].from}–${chunks[chunkIdx].to}`
+        ? t('chunkLabel',{a:chunkIdx+1,b:chunks.length,c:chunks[chunkIdx].from,d:chunks[chunkIdx].to})
         : undefined}
-      nextLabel={chunkIdx + 1 < chunks.length ? 'الجزء التالي ‹' : '📝 إلى الاختبار'}
+      nextLabel={chunkIdx + 1 < chunks.length ? t('nextChunk') : t('toQuiz')}
       onGrade={(g:any)=>{ const all = [...chunkGrades]; all[chunkIdx] = g; setChunkGrades(all);
         const totW = all.reduce((n,x)=>n+(x?.expectedWords.length||0),0);
         const hitW = all.reduce((n,x)=>n+(x?.hit.filter(Boolean).length||0),0);
@@ -596,19 +623,20 @@ function LevelScreen({id, st, back, goNext, onDone, sound}: any) {
         onDone(tasmee.score, quizScore, score, tasmee.mistakes); setPhase('result'); }} />}
 
     {phase==='result' && <section className="page center">
-      <h2>{tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) ? '🎉 أحسنت! فتحت المستوى التالي' : '💪 قريب! راجع وحاول تاني'}</h2>
-      <p className="bigscore">التسميع {tasmee.score}% {tasmee.score>=PASS?'✓':'✗'}<br/>الاختبار {quizScore}% {quizScore>=PASS?'✓':'✗'}{pronTest && <><br/>اختبار النطق {pronScore}% {pronScore>=100?'✓':'— لازم 100%'}</>}</p>
+      <h2>{tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) ? t('resultWin') : t('resultRetry')}</h2>
+      <p className="bigscore" dangerouslySetInnerHTML={{__html:t('resultScores',{a:tasmee.score,am:tasmee.score>=PASS?'✓':'✗',b:quizScore,bm:quizScore>=PASS?'✓':'✗'})}}/>
+      {pronTest && <p className="bigscore">{t('resultPron',{a:pronScore,m:pronScore>=100?'✓':t('must100')})}</p>}
       <p>{'★'.repeat(starsFor(tasmee.score,quizScore))}{'☆'.repeat(3-starsFor(tasmee.score,quizScore))}
-         &nbsp; +{levelPoints(tasmee.score,quizScore)} نقطة كحد أقصى للمستوى</p>
-      {tasmee.mistakes.length>0 && <><h3>كلمات تحتاج مراجعة</h3>
+         &nbsp; {t('maxPoints',{n:levelPoints(tasmee.score,quizScore)})}</p>
+      {tasmee.mistakes.length>0 && <><h3>{t('reviewWords')}</h3>
         <p className="mistakes">{tasmee.mistakes.map((m:string)=><span key={m}>{m}</span>)}</p></>}
       {tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) && SEQUENCE.indexOf(id) < SEQUENCE.length - 1 &&
-        <button className="primary big" onClick={goNext}>المستوى التالي ‹</button>}
+        <button className="primary big" onClick={goNext}>{t('nextLevel')} {getLang()==='ar'?'‹':'›'}</button>}
       {tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) && SEQUENCE.indexOf(id) >= SEQUENCE.length - 1 &&
-        <p className="hint">🏆 ختمت تحفة الأطفال كلها وسمّعتها كاملة، بارك الله فيك!</p>}
+        <p className="hint">{t('khatm')}</p>}
       <button className={tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) && SEQUENCE.indexOf(id) < SEQUENCE.length - 1 ? 'ghost' : 'primary big'}
-        onClick={back}>رجوع للمستويات</button>
-      <button className="ghost" onClick={()=>{setPhase('learn'); setTasmee(null); setPronScore(0); setChunkIdx(0); setChunkGrades([]);}}>إعادة المستوى</button>
+        onClick={back}>{t('backLevels')}</button>
+      <button className="ghost" onClick={()=>{setPhase('learn'); setTasmee(null); setPronScore(0); setChunkIdx(0); setChunkGrades([]);}}>{t('redoLevel')}</button>
     </section>}
   </div>;
 }
@@ -664,7 +692,7 @@ function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
         }, 250);
         mr.addEventListener('stop', () => { clearInterval(iv); ctx.close().catch(()=>{}); });
       } catch { /* بدون تحليل صوت: الإيقاف اليدوي يبقى متاحاً */ }
-    } catch { setRecErr('ما قدرنا نوصل للمايك — اسمح للتطبيق بالمايك من إعدادات المتصفح، أو استخدم الكتابة من الذاكرة.'); }
+    } catch { setRecErr(t('micFail')); }
   };
   const stopRec = () => { try { mrRef.current?.stop(); } catch { setRecording(false); } };
   const selfGrade = () => {
@@ -694,7 +722,7 @@ function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
             silenceRef.current = setTimeout(finishAuto, 6000);
         });
       } catch { setListening(false);
-        setRecErr('ما قدرنا نشغّل التسميع الصوتي — اسمح للتطبيق بالمايك من إعدادات التلفون، أو جرّب التسجيل أو الكتابة.'); }
+        setRecErr(t('micFailNative')); }
       return;
     }
     if (!SR) { setMode('type'); return; }
@@ -704,7 +732,7 @@ function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
       setSaid((final+interim).trim()); };
     rec.onend = ()=>setListening(false);
     rec.onerror = ()=>{ setListening(false);
-      setRecErr('التعرف الصوتي ما اشتغل — جرّب التسجيل أو الكتابة من الذاكرة.'); };
+      setRecErr(t('srFail')); };
     recRef.current = rec; setSaid(''); setGrade(null); setRecErr(''); setListening(true); rec.start();
   };
   const stop = async () => {
@@ -716,52 +744,52 @@ function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
     recRef.current?.stop(); setListening(false); };
   const check = () => gradeWith(said);
   return <section className="page">
-    <h2>🎙️ التسميع{label ? ` — ${label}` : ''}</h2>
-    <p className="hint">سمّع من ذاكرتك، والتطبيق حيوقف براهو لمن تخلّص ويوريك النتيجة والأغلاط.</p>
+    <h2>{t('tasmeeTitle')}{label ? ` — ${label}` : ''}</h2>
+    <p className="hint">{t('tasmeeHint')}</p>
     <div className="tools">
-      <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>🎙️ سجّل واسمع نفسك</button>
-      <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>✍️ بالكتابة من الذاكرة</button>
-      <button className={mode==='voice'?'on':''} onClick={()=>setMode('voice')}>🤖 تصحيح صوتي تلقائي</button>
+      <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>{t('modeRecord')}</button>
+      <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>{t('modeType')}</button>
+      <button className={mode==='voice'?'on':''} onClick={()=>setMode('voice')}>{t('modeVoice')}</button>
     </div>
     {recErr && <p className="hint warn">{recErr}</p>}
     {mode==='record' && <>
-      {!recording ? <button className="primary big" onClick={startRec}>🎙️ ابدأ التسجيل وسمّع</button>
-                  : <button className="primary big stop" onClick={stopRec}>⏹️ أوقف — خلصت التسميع</button>}
+      {!recording ? <button className="primary big" onClick={startRec}>{t('startRecord')}</button>
+                  : <button className="primary big stop" onClick={stopRec}>{t('stopRecord')}</button>}
       {clipUrl && !recording && <div className="grade">
-        <h3>اسمع تسميعك وقارن</h3>
+        <h3>{t('listenCompare')}</h3>
         <audio controls src={clipUrl} style={{width:'100%'}} />
-        {!revealed ? <button className="primary big" onClick={()=>setRevealed(true)}>👀 أظهر البيتين للمقارنة</button>
+        {!revealed ? <button className="primary big" onClick={()=>setRevealed(true)}>{t('showAbyat')}</button>
         : <>
-          <p className="hint">اضغط على أي كلمة فاتتك أو غلطت فيها، وبعدها احسب نتيجتك:</p>
+          <p className="hint">{t('tapMissed')}</p>
           <p className="diff">{expWords.map((w: string, i: number) =>
             <button key={i} className={'wordchip ' + (missed.has(i) ? 'miss' : 'ok')}
               onClick={() => { const m = new Set(missed); m.has(i) ? m.delete(i) : m.add(i); setMissed(m); }}>{w}</button>)}</p>
-          <button className="primary big" onClick={selfGrade}>احسب نتيجتي</button>
+          <button className="primary big" onClick={selfGrade}>{t('calcResult')}</button>
         </>}
       </div>}
     </>}
     {mode==='voice' && <>
-      {!isNative() && !SR && <p className="hint warn">استخدم التسجيل أو الكتابة من الذاكرة.</p>}
-      {isNative() && !listening && !said && <p className="hint">سمّع بوضوح وبسرعة عادية.</p>}
-      {!listening ? <button className="primary big" onClick={start} disabled={!isNative() && !SR}>🎙️ ابدأ التسميع</button>
-                  : <button className="primary big stop" onClick={stop}>⏹️ أوقف — خلصت</button>}
-      <p className="said">{said || '… كلامك حيظهر هنا'}</p>
-      <button className="primary big" disabled={!said.trim() || listening} onClick={check}>راجع تسميعي</button>
+      {!isNative() && !SR && <p className="hint warn">{t('useRecordType')}</p>}
+      {isNative() && !listening && !said && <p className="hint">{t('speakClearly')}</p>}
+      {!listening ? <button className="primary big" onClick={start} disabled={!isNative() && !SR}>{t('startTasmee')}</button>
+                  : <button className="primary big stop" onClick={stop}>{t('stopDone')}</button>}
+      <p className="said">{said || t('yourWordsHere')}</p>
+      <button className="primary big" disabled={!said.trim() || listening} onClick={check}>{t('reviewMyTasmee')}</button>
     </>}
     {mode==='type' && <>
-      <textarea rows={4} value={said} onChange={e=>setSaid(e.target.value)} placeholder="اكتب البيتين من ذاكرتك…"/>
-      <button className="primary big" disabled={!said.trim()} onClick={check}>راجع تسميعي</button>
+      <textarea rows={4} value={said} onChange={e=>setSaid(e.target.value)} placeholder={t('typePh')}/>
+      <button className="primary big" disabled={!said.trim()} onClick={check}>{t('reviewMyTasmee')}</button>
     </>}
     {grade && <div className="grade">
-      <h3>نتيجتك: {grade.score}% {grade.score>=PASS?'✓ ناجح':'— تحتاج 70%'}</h3>
+      <h3>{t('yourScore',{n:grade.score,m:grade.score>=PASS?t('passed'):t('need70')})}</h3>
       <p className="diff">{grade.expectedWords.map((w:string,i:number)=>
         <span key={i} className={grade.hit[i]?'ok':'miss'}>{w} </span>)}</p>
-      <p className="hint">الكلمات الحمراء فاتتك أو اختلفت. {grade.score>=PASS?'أحسنت، كمّل.':'راجع الكلمات الحمراء وسمّع تاني — لازم 70% عشان تكمل.'}</p>
+      <p className="hint">{t('redWords')}{grade.score>=PASS?t('redOk'):t('redRetry')}</p>
       {grade.score>=PASS
-        ? <button className="primary big" onClick={next}>{nextLabel || '📝 إلى الاختبار الخليط'}</button>
-        : <><button className="primary big" disabled>🔒 لازم 70% في التسميع عشان تكمل</button>
+        ? <button className="primary big" onClick={next}>{nextLabel || t('toMixedQuiz')}</button>
+        : <><button className="primary big" disabled>{t('locked70')}</button>
             <button className="ghost" onClick={()=>{setGrade(null); setSaid(''); setClipUrl(null);
-              setRevealed(false); setMissed(new Set()); autoRef.current=false;}}>🎙️ سمّع تاني</button></>}
+              setRevealed(false); setMissed(new Set()); autoRef.current=false;}}>{t('tasmeeAgain')}</button></>}
     </div>}
   </section>;
 }
@@ -819,10 +847,10 @@ function PronTestScreen({test, onFinish, sound}: any) {
         stopRef.current = stopFn;
         (stopRef as any).last = () => last;
       } catch { setListening(false);
-        setErr('ما قدرنا نشغّل التعرف الصوتي — اسمح بالمايك، أو جرّب التسجيل أو الكتابة.'); }
+        setErr(t('pronMicFail')); }
       return;
     }
-    if (!SR) { setErr('استخدم التسجيل أو الكتابة من الذاكرة.'); return; }
+    if (!SR) { setErr(t('useRecordType')); return; }
     const rec = new SR(); rec.lang = 'ar-SA'; rec.interimResults = true; rec.continuous = false;
     let final = '';
     rec.onresult = (e: any) => { let interim = '';
@@ -831,7 +859,7 @@ function PronTestScreen({test, onFinish, sound}: any) {
       if (checkPron(word, text)) { try { rec.stop(); } catch { /* */ } setListening(false); mark(true); } };
     rec.onend = () => setListening(false);
     rec.onerror = () => { setListening(false);
-      setErr('التعرف الصوتي ما اشتغل — جرّب التسجيل أو الكتابة.'); };
+      setErr(t('pronSrFail')); };
     stopRef.current = async () => { try { rec.stop(); } catch { /* */ } return final.trim(); };
     setListening(true); rec.start();
   };
@@ -852,18 +880,16 @@ function PronTestScreen({test, onFinish, sound}: any) {
         setClipUrl(URL.createObjectURL(new Blob(chunksRef.current, { type: mr.mimeType || 'audio/webm' })));
         setRecording(false); };
       mrRef.current = mr; mr.start(); setRecording(true);
-    } catch { setErr('ما قدرنا نوصل للمايك — اسمح للتطبيق بالمايك، أو استخدم الكتابة.'); }
+    } catch { setErr(t('pronRecMicFail')); }
   };
   const stopRec = () => { try { mrRef.current?.stop(); } catch { setRecording(false); } };
 
   return <section className="page">
-    <h2>🗣️ اختبار النطق — {test.title}</h2>
-    <p className="hint">الاختبار الثالث: انطق كل كلمة من القرآن على حكم هذا المستوى.
-      لازم <b>100%</b> عشان يفتح المستوى البعديهو — الكلمة الغلط بتتعاد لحد ما تصح.
-      {test.words[0]?.hukm ? ' وبعد نطق كل كلمة: ما حكمها؟ وليه نُطقت كده؟' : ''}</p>
-    {test.note && <p className="hint warn">{test.note}</p>}
+    <h2>{t('pronTitle',{title:test.title})}</h2>
+    <p className="hint" dangerouslySetInnerHTML={{__html:t('pronHint',{extra:test.words[0]?.hukm?t('pronHintExtra'):''})}}/>
+    {test.note && <p className="hint warn">{getLang()==='en' ? t('maddNote') : test.note}</p>}
     <div className="bar"><i style={{width:(rightCount/test.words.length*100)+'%'}}/></div>
-    <p className="kind">صحّت {rightCount} من {test.words.length} • محاولاتك {attempts}</p>
+    <p className="kind">{t('pronProgress',{a:rightCount,b:test.words.length,c:attempts})}</p>
     <p className="diff">{test.words.map((w: any, k: number) =>
       <button key={k} className={'wordchip ' + (state[k]==='right' ? 'ok' : state[k]==='wrong' ? 'miss' : '')}
         onClick={()=>{ if (state[k] !== 'right') { setI(k); setSaid(''); setTyped(''); setClipUrl(null); } }}>
@@ -875,7 +901,7 @@ function PronTestScreen({test, onFinish, sound}: any) {
         <p className="sharh">{word.hukm ? `📖 ${word.ref}` : `🏷️ ${word.tag} • 📖 ${word.ref}`}</p>
       </div>
       {stage !== 'pron' && word.hukm && <div className="grade">
-        <h3>{stage === 'hukm' ? 'ما حكم هذه الكلمة؟' : 'وليه نُطقت كده؟'}</h3>
+        <h3>{stage === 'hukm' ? t('hukmQ') : t('whyQ')}</h3>
         {(stage === 'hukm' ? word.hukmOptions! : word.whyOptions!).map((o: string) =>
           <button key={o} disabled={!!pickedOpt}
             className={'opt' + (pickedOpt ? (o === (stage === 'hukm' ? word.hukm : word.why) ? ' right'
@@ -891,46 +917,46 @@ function PronTestScreen({test, onFinish, sound}: any) {
                 const next = [...state]; next[i] = 'right'; setState(next);
                 setSaid(''); setTyped(''); setClipUrl(null); setErr('');
                 const nxt = next.findIndex(x => x !== 'right'); if (nxt >= 0) setI(nxt); } }}>
-              {stage === 'hukm' ? 'صح ✓ — وليه؟' : 'صح ✓ — الكلمة التالية'}</button>
+              {stage === 'hukm' ? t('correctWhy') : t('correctNext')}</button>
           : <button className="primary big" onClick={() => setPickedOpt(null)}>
-              ✗ ما صح — حاول تاني (لازم 100%)</button>)}
+              {t('wrongRetry100')}</button>)}
       </div>}
       {stage === 'pron' && <div className="tools">
         <button className={mode==='voice'?'on':''} onClick={()=>setMode('voice')}>
-          🤖 انطق والتصحيح تلقائي</button>
-        <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>🎙️ سجّل وقارن بنفسك</button>
-        <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>✍️ اكتبها</button>
+          {t('modePronVoice')}</button>
+        <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>{t('modePronRecord')}</button>
+        <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>{t('modePronType')}</button>
       </div>}
       {err && <p className="hint warn">{err}</p>}
       {stage==='pron' && mode==='voice' && <>
-        {!listening ? <button className="primary big" onClick={startVoice}>🎙️ انطق الكلمة</button>
-                    : <button className="primary big stop" onClick={stopVoice}>⏹️ خلصت — راجع نطقي</button>}
-        <p className="said">{said || '… نطقك حيظهر هنا'}</p>
-        {state[i]==='wrong' && <p className="hint warn">✗ ما صحّت بعد — ركّز وانطقها تاني.</p>}
+        {!listening ? <button className="primary big" onClick={startVoice}>{t('pronounceWord')}</button>
+                    : <button className="primary big stop" onClick={stopVoice}>{t('doneReviewPron')}</button>}
+        <p className="said">{said || t('pronHere')}</p>
+        {state[i]==='wrong' && <p className="hint warn">{t('notYetRight')}</p>}
       </>}
       {stage==='pron' && mode==='record' && <>
-        {!recording ? <button className="primary big" onClick={startRec}>🎙️ سجّل نطقك</button>
-                    : <button className="primary big stop" onClick={stopRec}>⏹️ أوقف التسجيل</button>}
+        {!recording ? <button className="primary big" onClick={startRec}>{t('recordPron')}</button>
+                    : <button className="primary big stop" onClick={stopRec}>{t('stopRecording')}</button>}
         {clipUrl && !recording && <div className="grade">
           <audio controls src={clipUrl} style={{width:'100%'}} />
-          <p className="hint">اسمع نفسك بصدق: هل طبّقت الحكم صح؟ علّم على كل كلمة بنفسك:</p>
+          <p className="hint">{t('selfCheckPron')}</p>
           <div className="tools">
-            <button className="primary" onClick={()=>mark(true)}>✓ نطقتها صح</button>
-            <button className="ghost" onClick={()=>mark(false)}>✗ غلطت — أعيدها</button>
+            <button className="primary" onClick={()=>mark(true)}>{t('saidRight')}</button>
+            <button className="ghost" onClick={()=>mark(false)}>{t('saidWrong')}</button>
           </div>
         </div>}
       </>}
       {stage==='pron' && mode==='type' && <>
-        <input value={typed} onChange={e=>setTyped(e.target.value)} placeholder="اكتب الكلمة كما تنطقها…"/>
+        <input value={typed} onChange={e=>setTyped(e.target.value)} placeholder={t('typeWordPh')}/>
         <button className="primary big" disabled={!typed.trim()}
-          onClick={()=>mark(checkPron(word, typed))}>راجع</button>
-        {state[i]==='wrong' && <p className="hint warn">✗ ما صحّت — حاول تاني.</p>}
+          onClick={()=>mark(checkPron(word, typed))}>{t('reviewBtn')}</button>
+        {state[i]==='wrong' && <p className="hint warn">{t('notRightRetry')}</p>}
       </>}
     </>}
     {doneAll && <div className="grade center">
-      <h3>🎉 100% في اختبار النطق!</h3>
-      <p className="hint">كل كلمات «{test.title}» صحّت{attempts > test.words.length ? ` في ${attempts} محاولة` : ' من أول مرة، ما شاء الله'}.</p>
-      <button className="primary big" onClick={()=>onFinish(100)}>إلى النتيجة والمستوى التالي ‹</button>
+      <h3>{t('pronPerfect')}</h3>
+      <p className="hint">{t('pronAllRight',{title:test.title,extra:attempts > test.words.length ? t('pronAttempts',{n:attempts}) : t('pronFirstTry')})}</p>
+      <button className="primary big" onClick={()=>onFinish(100)}>{t('toResultNext')} {getLang()==='ar'?'‹':'›'}</button>
     </div>}
   </section>;
 }
@@ -946,14 +972,14 @@ function Quiz({id, onFinish, sound, questions}: any) {
   const nextQ = () => { setPicked(null);
     if (i+1 >= qs.length) onFinish(Math.round(right/qs.length*100)); else setI(i+1); };
   return <section className="page">
-    <h2>📝 اختبار خليط — {i+1}/{qs.length}</h2>
+    <h2>{t('quizTitle',{a:i+1,b:qs.length})}</h2>
     <div className="bar"><i style={{width:(i/qs.length*100)+'%'}}/></div>
     <p className="kind">{q.kind}</p><p className="prompt">{q.prompt}</p>
     {q.options.map(o=><button key={o} disabled={!!picked}
       className={'opt'+(picked? o===q.answer?' right': o===picked?' wrong':'':'')}
       onClick={()=>pick(o)}>{o}</button>)}
-    {picked && <><p className="hint">{picked===q.answer?'✓ أحسنت! ':'✗ الصواب مظلّل بالأخضر. '}{q.explain}</p>
-      <button className="primary big" onClick={nextQ}>{i+1>=qs.length?'النتيجة':'السؤال التالي'}</button></>}
+    {picked && <><p className="hint">{picked===q.answer?t('quizRight'):t('quizWrong')}{q.explain}</p>
+      <button className="primary big" onClick={nextQ}>{i+1>=qs.length?t('quizResult'):t('nextQuestion')}</button></>}
   </section>;
 }
 export { ABYAT };

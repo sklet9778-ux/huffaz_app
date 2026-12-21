@@ -13,7 +13,7 @@ header{display:flex;align-items:center;gap:12px}.title{flex:1;text-align:center}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,#ec4899,#7c3aed);border-radius:99px;transition:width .4s}
 .rowhead{display:flex;justify-content:space-between;align-items:baseline;margin:20px 2px 10px}
 .rowhead span{color:#8a84a3;font-size:14px}
-.card{width:100%;display:flex;align-items:center;gap:14px;text-align:right;background:#fff;border:1px solid #eee9f8;
+.card{width:100%;display:flex;align-items:center;gap:14px;text-align:start;background:#fff;border:1px solid #eee9f8;
  border-radius:18px;padding:14px 16px;margin:8px 0;cursor:pointer;font:inherit;color:inherit}
 .card:disabled{opacity:.55;cursor:default}.card.cur{border-color:#c4b5fd;background:linear-gradient(135deg,#f5f3ff,#fdf2f8)}
 .card.dim{opacity:.75}.grow{flex:1}.grow b{display:block;font-size:17px}.grow small{color:#8a84a3}
@@ -38,7 +38,7 @@ label{display:block;margin:14px 0;font-weight:600}.switch input{width:auto;margi
 .said{background:#fff;border:1px dashed #c4b5fd;border-radius:16px;padding:16px;min-height:64px;line-height:1.9;font-size:18px}
 .grade{background:#fff;border-radius:20px;padding:16px;margin-top:14px;border:1px solid #eee9f8}
 .diff{font-size:20px;line-height:2}.diff .ok{color:#15803d}.diff .miss{color:#dc2626;font-weight:800;text-decoration:underline}
-.opt{display:block;width:100%;text-align:right;background:#fff;border:1px solid #e9e2fb;border-radius:16px;padding:14px;margin:8px 0;font:inherit;cursor:pointer;line-height:1.8}
+.opt{display:block;width:100%;text-align:start;background:#fff;border:1px solid #e9e2fb;border-radius:16px;padding:14px;margin:8px 0;font:inherit;cursor:pointer;line-height:1.8}
 .opt.right{background:#dcfce7;border-color:#86efac}.opt.wrong{background:#fee2e2;border-color:#fca5a5}
 .kind{color:#9333ea;font-weight:700}.prompt{font-size:19px;line-height:1.9;font-weight:600}
 .board{list-style:none;padding:0}.board li{display:flex;justify-content:space-between;background:#fff;border:1px solid #eee9f8;border-radius:14px;padding:12px 16px;margin:8px 0}
@@ -69,3 +69,7 @@ label{display:block;margin:14px 0;font-weight:600}.switch input{width:auto;margi
 .avatar-pick{font-size:30px;background:#fff;border:2px solid #eee9f8;border-radius:50%;width:60px;height:60px;cursor:pointer}
 .avatar-pick.on{border-color:#7c3aed;background:#f5f3ff;box-shadow:0 4px 14px #7c3aed33}
 .avatar-btn{font-size:24px}
+
+/* الإنجليزية LTR، والنصوص العربية (المتن والأذكار) تبقى RTL */
+[dir="ltr"] .verse,[dir="ltr"] .dhikr,[dir="ltr"] .diff,[dir="ltr"] .said{direction:rtl}
+.opt,.prompt{unicode-bidi:plaintext}
