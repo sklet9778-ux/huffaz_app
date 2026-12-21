@@ -88,7 +88,7 @@ async function playAbyat(baytNos: number[], rate: number, onDone: () => void) {
 
 export default function App() {
   const [st, setSt] = useState<State>(load);
-  const [tab, setTab] = useState<'home'|'progress'|'me'>('home');
+  const [tab, setTab] = useState<'home'|'progress'|'adhkar'|'me'>('home');
   const [level, setLevel] = useState<number | null>(null);
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(st)); }, [st]);
   const doneCount = LEVELS.filter(l => st.levels[l.id]?.done).length;
@@ -207,8 +207,6 @@ export default function App() {
           <div className="bar"><i style={{width: pct+'%'}}/></div>
         </section>
 
-        <TasbihCard st={st} setSt={setSt} goSettings={()=>setTab('me')} />
-
         <div className="rowhead"><h3>متن تحفة الأطفال</h3><span>{LEVELS.length} مستوى • كل مستوى بيتان</span></div>
         {LEVELS.map(l => {
           const s = st.levels[l.id]; const open = unlocked(l.id); const isCur = l.id === current && open;
@@ -231,11 +229,16 @@ export default function App() {
       </>}
 
       {tab === 'progress' && <Progress st={st} setSt={setSt} openLevel={(id:number)=>setLevel(id)} unlocked={unlocked} />}
+      {tab === 'adhkar' && <section className="page">
+        <h2>📿 الأذكار والمسبحة</h2>
+        <TasbihCard st={st} setSt={setSt} goSettings={()=>setTab('me')} />
+      </section>}
       {tab === 'me' && <Me st={st} setSt={setSt} />}
 
       <nav>
         <button className={tab==='home'?'on':''} onClick={()=>setTab('home')}>⌂<span>الرئيسية</span></button>
         <button className={tab==='progress'?'on':''} onClick={()=>setTab('progress')}>📊<span>تقدّمي</span></button>
+        <button className={tab==='adhkar'?'on':''} onClick={()=>setTab('adhkar')}>📿<span>المسبحة</span></button>
         <button className={tab==='me'?'on':''} onClick={()=>setTab('me')}>👤<span>حسابي</span></button>
       </nav>
     </div>
