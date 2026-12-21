@@ -5,10 +5,11 @@
 // لأنه لا حكم تجويدي فيها.
 import { gradeTasmee, norm } from './logic';
 
-export interface PronWord { text: string; ref: string; tag: string; say?: string }
+export interface PronWord { text: string; ref: string; tag: string; say?: string;
+  hukm?: string; why?: string; hukmOptions?: string[]; whyOptions?: string[] }
 export interface PronTest { title: string; note?: string; words: PronWord[] }
 const W = (text: string, ref: string, tag: string, say?: string): PronWord => ({ text, ref, tag, say });
-const MADD_NOTE = 'تنبيه صادق: التطبيق يتحقق من نطق الكلمة نفسها، لكنه لا يقيس مقدار المد بالحركات قياساً دقيقاً — راعِ المقدار الذي تعلمته في البيتين، واعرضه على معلمك إن أمكن.';
+const MADD_NOTE = 'راعِ مقدار المد الذي تعلمته في البيتين وأنت تنطق كل كلمة.';
 
 export const PRON_TESTS: Record<number, PronTest> = {
   4: { title: 'الإظهار الحلقي', words: [

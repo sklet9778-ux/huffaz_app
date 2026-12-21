@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ABYAT, COMING, LEVELS, SOURCE } from './data';
-import { gradeTasmee, levelPoints, makeQuiz, norm, PASS, tasmeeComplete, starsFor, type Q } from './logic';
+import { gradeTasmee, levelPoints, makeCumulativeQuiz, makeQuiz, norm, PASS, tasmeeComplete, starsFor, type Q } from './logic';
+import { SEQUENCE, checkpointById, cumulativeChunks, pronTestFor } from './cumulative';
 import { exactAlarmGranted, isNative, nativeAskPerm, nativeNotify, nativePermState, openExactAlarmSettings, scheduleNativeReminders, voskStart } from './native';
-import { PRON_TESTS, checkPron } from './pron';
+import { checkPron } from './pron';
 import { checkForUpdate, dismissUpdate, type UpdateInfo } from './update';
 import { ADHKAR, CAT_LABELS, INTERVAL_PRESETS, adhkarDue, adhkarPool, clampInterval,
   dailyDue, dayStr, defaultReminders, nextDailyAt, nextDhikr,
@@ -95,10 +96,11 @@ export default function App() {
   const [tab, setTab] = useState<'home'|'progress'|'adhkar'|'me'>('home');
   const [level, setLevel] = useState<number | null>(null);
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(st)); }, [st]);
-  const doneCount = LEVELS.filter(l => st.levels[l.id]?.done).length;
-  const pct = Math.round(doneCount / LEVELS.length * 100);
-  const current = LEVELS.find(l => !st.levels[l.id]?.done)?.id ?? LEVELS.length;
-  const unlocked = (id: number) => id === 1 || !!st.levels[id-1]?.done;
+  const doneCount = SEQUENCE.filter(id => st.levels[id]?.done).length;
+  const pct = Math.round(doneCount / SEQUENCE.length * 100);
+  const current = SEQUENCE.find(id => !st.levels[id]?.done) ?? SEQUENCE[SEQUENCE.length - 1];
+  const unlocked = (id: number) => { const i = SEQUENCE.indexOf(id);
+    return i <= 0 || !!st.levels[SEQUENCE[i - 1]]?.done; };
   const [banner, setBanner] = useState<{title:string; body:string} | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   // تنبيه التحديث (APK فقط): فحص يومي هادئ عند الفتح إن توفر إنترنت
@@ -111,9 +113,9 @@ export default function App() {
     const check = async () => {
       const s = stRef.current, r = s.reminders, now = new Date();
       if (dailyDue(r, now)) {
-        const cur = LEVELS.find(l => !s.levels[l.id]?.done)?.id ?? LEVELS.length;
+        const cur = SEQUENCE.find(id => !s.levels[id]?.done) ?? SEQUENCE[SEQUENCE.length - 1];
         const title = '📖 حُفَّاظ المُتون — وقت الحفظ';
-        const body = `واصل من المستوى ${cur} في تحفة الأطفال${s.streak ? `، سلسلتك ${s.streak} يوم 🔥 لا تقطعها` : ''}. بيتان فقط اليوم!`;
+        const body = `واصل حفظك في تحفة الأطفال${s.streak ? `، سلسلتك ${s.streak} يوم 🔥 لا تقطعها` : ''}. بيتان فقط اليوم!`;
         const sent = await notify(title, body, 'huffaz-daily');
         if (!sent && document.visibilityState === 'visible') setBanner({ title, body });
         setSt(prev => ({ ...prev, reminders: { ...prev.reminders, lastDailyFired: dayStr(now) } }));
@@ -137,7 +139,7 @@ export default function App() {
 
   useEffect(() => {
     const r = st.reminders;
-    const cur = LEVELS.find(l => !st.levels[l.id]?.done)?.id ?? LEVELS.length;
+    const cur = SEQUENCE.find(id => !st.levels[id]?.done) ?? SEQUENCE[SEQUENCE.length - 1];
     scheduleNativeReminders(r, cur);
     cacheReminderSettings(r, { currentLevel: cur, streak: st.streak,
       pool: adhkarPool(r).map(d => ({ text: d.text, cat: CAT_LABELS[d.cat], source: d.source, virtue: d.virtue })) });
@@ -156,7 +158,7 @@ export default function App() {
         const TT = (window as any).TimestampTrigger;
         if (TT && r.dailyEnabled && 'Notification' in window && Notification.permission === 'granted') {
           await reg.showNotification('📖 حُفَّاظ المُتون — وقت الحفظ', {
-            body: `واصل من المستوى ${cur} في تحفة الأطفال. بيتان فقط اليوم!`,
+            body: `واصل حفظك في تحفة الأطفال. بيتان فقط اليوم!`,
             tag: 'huffaz-daily-scheduled', dir: 'rtl', lang: 'ar', icon: 'icons/icon.svg',
             showTrigger: new TT(nextDailyAt(r, new Date()).getTime()),
           } as any).catch(() => {});
@@ -168,7 +170,7 @@ export default function App() {
   const saveResult = (id: number, tasmee: number, quiz: number, pron: number, mistakes: string[]) => {
     setSt(prev => {
       const old = prev.levels[id];
-      const pronOk = !PRON_TESTS[id] || pron >= 100 || (old?.pron ?? 0) >= 100;
+      const pronOk = !pronTestFor(id) || pron >= 100 || (old?.pron ?? 0) >= 100;
       const done = tasmee >= PASS && quiz >= PASS && pronOk;
       const best = { tasmee: Math.max(old?.tasmee ?? 0, tasmee), quiz: Math.max(old?.quiz ?? 0, quiz),
                      pron: Math.max(old?.pron ?? 0, pron),
@@ -180,8 +182,8 @@ export default function App() {
         : prev.lastDay === new Date(Date.now()-864e5).toISOString().slice(0,10) ? prev.streak+1 : 1;
       const badges = [...prev.badges];
       const add = (b: string, cond: boolean) => { if (cond && !badges.includes(b)) badges.push(b); };
-      add('أول مستوى', done); add('خمسة مستويات', LEVELS.filter(l=>l.id===id?best.done:prev.levels[l.id]?.done).length>=5);
-      add('تسميع متقن 100%', tasmee>=100); add('سلسلة 3 أيام', streak>=3); add('ختم التحفة', done && id===LEVELS.length);
+      add('أول مستوى', done); add('خمسة مستويات', SEQUENCE.filter(x=>x===id?best.done:prev.levels[x]?.done).length>=5);
+      add('تسميع متقن 100%', tasmee>=100); add('سلسلة 3 أيام', streak>=3); add('ختم التحفة', done && id===SEQUENCE[SEQUENCE.length-1]);
       const profiles = [...prev.profiles];
       if (prev.name) { const p = profiles.find(p=>p.name===prev.name);
         if (p) p.points = points; else profiles.push({name: prev.name, points}); }
@@ -192,7 +194,8 @@ export default function App() {
   };
 
   if (level) return <LevelScreen key={level} id={level} st={st} back={() => setLevel(null)}
-    goNext={() => setLevel(Math.min(level + 1, LEVELS.length))}
+    goNext={() => { const i = SEQUENCE.indexOf(level);
+      setLevel(SEQUENCE[Math.min(i + 1, SEQUENCE.length - 1)]); }}
     onDone={(t:number,q:number,pr:number,m:string[])=>saveResult(level,t,q,pr,m)} sound={st.sound} />;
 
   return (
@@ -219,22 +222,29 @@ export default function App() {
         <section className="hero">
           <div className="ring" style={{'--p': pct} as any}><b>{pct}%</b><span>أنجزت</span></div>
           <div><small>تقدّمك الكلي في تحفة الأطفال</small>
-            <h2>{doneCount} من {LEVELS.length} مستوى</h2>
+            <h2>{doneCount} من {SEQUENCE.length} مستوى</h2>
             <p>{doneCount===0 ? 'ابدأ بالمستوى الأول، بيتين فقط اليوم 🌱' : 'استمر، أنت على الطريق الصحيح'}</p>
             <p className="chips">⭐ {st.points} نقطة &nbsp; 🔥 {st.streak} يوم &nbsp; 🎯 هدف اليوم: {st.today===todayStr()?st.todayCount:0}/{st.dailyGoal}</p>
           </div>
           <div className="bar"><i style={{width: pct+'%'}}/></div>
         </section>
 
-        <div className="rowhead"><h3>متن تحفة الأطفال</h3><span>{LEVELS.length} مستوى • كل مستوى بيتان</span></div>
-        {LEVELS.map(l => {
-          const s = st.levels[l.id]; const open = unlocked(l.id); const isCur = l.id === current && open;
-          return <button key={l.id} className={'card'+(isCur?' cur':'')} disabled={!open}
-            onClick={()=>{beep('tap',st.sound); setLevel(l.id);}}>
-            <span className="num">{l.id}</span>
-            <span className="grow"><b>المستوى {l.id} — {l.bab}</b>
-              <small>البيتان {(l.id-1)*2+1}–{(l.id-1)*2+l.abyat.length} • تسميع + اختبار 70%{PRON_TESTS[l.id] ? ' + اختبار نطق 100%' : ''}
-              {s ? ` • تسميع ${s.tasmee}% • اختبار ${s.quiz}%${PRON_TESTS[l.id] ? ` • نطق ${s.pron ?? 0}%` : ''} ${'★'.repeat(starsFor(s.tasmee,s.quiz))}` : ''}</small></span>
+        <div className="rowhead"><h3>متن تحفة الأطفال</h3><span>{SEQUENCE.length} مستوى • وبعد كل باب مستوى تراكمي</span></div>
+        {SEQUENCE.map(id => {
+          const cp = checkpointById(id);
+          const l = cp ? null : LEVELS[id - 1];
+          const s = st.levels[id]; const open = unlocked(id); const isCur = id === current && open;
+          const pron = pronTestFor(id);
+          return <button key={id} className={'card'+(isCur?' cur':'')} disabled={!open}
+            onClick={()=>{beep('tap',st.sound); setLevel(id);}}>
+            <span className="num">{cp ? '🏆' : id}</span>
+            <span className="grow"><b>{cp
+              ? `مستوى تراكمي — باب ${cp.bab}`
+              : `المستوى ${id} — ${l!.bab}`}</b>
+              <small>{cp
+                ? `تسميع المحفوظ كاملاً (الأبيات 1–${cp.upTo}) + اختبار فيه${cp.hasPron ? ' + نطق وحكم وسبب 100%' : ''}`
+                : `البيتان ${(id-1)*2+1}–${(id-1)*2+l!.abyat.length} • تسميع + اختبار 70%${pron ? ' + اختبار نطق 100%' : ''}`}
+              {s ? ` • تسميع ${s.tasmee}% • اختبار ${s.quiz}%${pron ? ` • نطق ${s.pron ?? 0}%` : ''} ${'★'.repeat(starsFor(s.tasmee,s.quiz))}` : ''}</small></span>
             {s?.done ? <span className="check">✓</span>
              : isCur ? <span className="go">متابعة ‹</span> : <span className="lock">🔒</span>}
           </button>;
@@ -326,9 +336,7 @@ function ReminderSettingsUI({st, setSt}: any) {
       {isNative() && exactOk === false && <>
         <p className="hint warn">المنبهات الدقيقة غير مسموحة بعد، فقد تتأخر التذكيرات عن موعدها المحدد.</p>
         <button className="primary" onClick={openExactAlarmSettings}>اسمح بالمنبهات الدقيقة</button></>}
-      {isNative()
-        ? <p className="hint">📿 وكل مرة تفتح تلفونك حيجيك إشعار بذكر وارد عن النبي ﷺ بالتناوب — دي مدمجة في التطبيق نفسه. عشان أندرويد يسمح بيها في إشعار صامت دائم صغير من التطبيق، ده شرط النظام.</p>
-        : <p className="hint">📿 إشعار الذكر عند كل فتح للتلفون موجود في نسخة الـAPK، لأنو المتصفح ما بيقدر يعرف متى فتحت تلفونك.</p>}
+      <p className="hint">📿 وكل مرة تفتح تلفونك حيجيك إشعار بذكر وارد عن النبي ﷺ بالتناوب.</p>
 
       <h3>📖 التذكير اليومي بالحفظ</h3>
       <label className="switch"><input type="checkbox" checked={r.dailyEnabled}
@@ -373,11 +381,7 @@ function ReminderSettingsUI({st, setSt}: any) {
         <label>إلى<input type="time" value={r.quietTo} onChange={e=>set({quietTo:e.target.value})}/></label>
       </div>}
 
-      {isNative()
-        ? <p className="hint">في نسخة الـAPK الإشعارات أصلية وتصل والتطبيق مقفول. الأذكار تُجدول لثلاثة أيام قدام وتتجدد كل ما فتحت التطبيق.</p>
-        : <p className="hint warn">بصراحة: إشعارات تطبيقات الويب في أندرويد تصل أكيداً والتطبيق مفتوح أو في الخلفية،
-        وقد تتأخر أو ما تصل لو التطبيق مقفول تماماً لمدة طويلة — ده قيد من المتصفح ما من التطبيق.
-        فتح التطبيق يعيد جدولة التذكيرات، وتثبيته على الشاشة الرئيسية يساعد وصولها.</p>}
+      <p className="hint">ثبّت التطبيق على الشاشة الرئيسية عشان توصلك التذكيرات في مواعيدها.</p>
     </div>
   </>;
 }
@@ -391,7 +395,7 @@ function Progress({st, setSt, openLevel, unlocked}: any) {
     {!st.name && <p className="hint">اكتب اسمك في «حسابي» عشان تظهر نقاطك في اللوحة.</p>}
     {top.length===0 ? <p className="hint">لسه ما في نقاط مسجلة — أكمل أول مستوى وابدأ اللوحة بنفسك 🤍</p> :
       <ol className="board">{top.map((p,i)=><li key={p.name}><span>{['🥇','🥈','🥉'][i]||`${i+1}.`} {p.name}</span><b>{p.points} نقطة</b></li>)}</ol>}
-    <p className="hint">اللوحة حالياً محفوظة في هذا الجهاز (لك ولمن يشاركك الجهاز). الترتيب العام بين كل الطلاب يحتاج خادماً وقاعدة بيانات، ويُضاف لاحقاً — ما بنختلق أسماء وهمية.</p>
+    <p className="hint">واصل الحفظ والمراجعة عشان تتقدم في اللوحة 🏆</p>
 
     <h2>🔁 مراجعة مستحقة</h2>
     {due.length===0 ? <p className="hint">ما في مراجعة مستحقة هسي — أحسنت!</p> :
@@ -422,24 +426,29 @@ function Me({st, setSt}: any) {
       <select value={st.dailyGoal} onChange={e=>setSt({...st, dailyGoal:+e.target.value})}>
         {[1,2,3].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
     <ReminderSettingsUI st={st} setSt={setSt} />
-    {isNative()
-      ? <p className="hint">تقدمك محفوظ في تلفونك. السماع والتسميع بالتصحيح الصوتي التلقائي والتسجيل والكتابة كلها تشتغل دون إنترنت، وصوتك ما بيطلع من تلفونك.</p>
-      : <p className="hint">تقدمك محفوظ في تلفونك ويعمل دون إنترنت بعد التثبيت. السماع والتسجيل والكتابة من الذاكرة تشتغل دون إنترنت. أما التصحيح الصوتي التلقائي فيستخدم خدمة التعرف على الكلام في متصفحك (Chrome) وغالباً يحتاج إنترنت وقد يرسل الصوت لخدمة المتصفح؛ بديله دون إنترنت: سجّل صوتك واسمعه وقارن بنفسك، أو اكتب من الذاكرة ويصحح لك التطبيق تلقائياً.</p>}
+    <p className="hint">تقدّمك ونقاطك محفوظة، واصِل الحفظ خطوة بخطوة 🌱</p>
     <button className="ghost danger" onClick={()=>{ if(confirm('مسح كل التقدم؟')) { localStorage.removeItem(KEY); location.reload(); }}}>تصفير التقدم</button>
     <p className="src">{SOURCE}</p>
   </section>;
 }
 
 function LevelScreen({id, st, back, goNext, onDone, sound}: any) {
-  const lv = LEVELS[id-1];
+  const cp = checkpointById(id);
+  const lv = cp ? { id, bab: cp.bab, abyat: ABYAT.slice(0, cp.upTo) } : LEVELS[id-1];
+  const chunks = cp ? cumulativeChunks(cp.upTo)
+    : [{ from: (id-1)*2+1, to: (id-1)*2+lv.abyat.length,
+         text: lv.abyat.map(b=>`${b.sadr} ${b.ajuz}`).join(' ') }];
+  const [chunkIdx, setChunkIdx] = useState(0);
+  const [chunkGrades, setChunkGrades] = useState<any[]>([]);
   const [phase, setPhase] = useState<'learn'|'tasmee'|'quiz'|'pron'|'result'>('learn');
   const [hide, setHide] = useState(0); // 0 كامل،1 إخفاء كلمات،2 أوائل،3 مخفي
   const [tasmee, setTasmee] = useState<any>(null);
   const [quizScore, setQuizScore] = useState(0);
   const [pronScore, setPronScore] = useState(0);
-  const pronTest = PRON_TESTS[id];
+  const pronTest = pronTestFor(id);
   const [playing, setPlaying] = useState<string | null>(null);
-  const baytNos = lv.abyat.map((_: any, i: number) => (id-1)*2 + i + 1);
+  const baytNos = cp ? lv.abyat.map((_: any, i: number) => i + 1)
+    : lv.abyat.map((_: any, i: number) => (id-1)*2 + i + 1);
   const play = (key: string, nos: number[], rate: number) => {
     if (playing === key) { stopAudio(); setPlaying(null); return; }
     setPlaying(key); playAbyat(nos, rate, () => setPlaying(null));
@@ -454,9 +463,25 @@ function LevelScreen({id, st, back, goNext, onDone, sound}: any) {
   };
   return <div className="app">
     <header><button className="gear" onClick={back}>›</button>
-      <div className="title"><h1>المستوى {id}</h1><p>{lv.bab} — تحفة الأطفال</p></div><div className="logo">📖</div></header>
+      <div className="title"><h1>{cp ? `🏆 مستوى تراكمي — ${cp.bab}` : `المستوى ${id}`}</h1>
+        <p>{cp ? `تسميع واختبار في المحفوظ كاملاً: الأبيات 1–${cp.upTo}` : `${lv.bab} — تحفة الأطفال`}</p></div>
+      <div className="logo">📖</div></header>
 
-    {phase==='learn' && <section className="page">
+    {phase==='learn' && cp && <section className="page">
+      <div className="bayt">
+        <p className="verse">🏆 أكملت باب «{cp.bab}»</p>
+        <p className="sharh">هسي تسميع المحفوظ كاملاً من بداية المتن إلى البيت {cp.upTo}،
+          على {chunks.length} أجزاء (بيتان في كل جزء)، وبعده اختبار في المحفوظ كاملاً
+          {cp.hasPron ? '، وبعده اختبار نطق وحكم وسبب لازم فيه 100%' : ''}.
+          لازم 70% في التسميع والاختبار عشان تكمل.</p>
+        <div className="tools">
+          <button className={playing==='all'?'on':''} onClick={()=>play('all',baytNos,1)}>
+            {playing==='all'?'⏹️ أوقف':'🔊 استمع للمحفوظ كاملاً'}</button>
+        </div>
+      </div>
+      <button className="primary big" onClick={()=>setPhase('tasmee')}>🎙️ ابدأ التسميع التراكمي</button>
+    </section>}
+    {phase==='learn' && !cp && <section className="page">
       {lv.abyat.map((b,i)=><div key={i} className="bayt">
         <p className="verse">{mask(b.sadr)}<br/>{mask(b.ajuz)}</p>
         <p className="sharh">💡 {b.sharh}</p>
@@ -469,14 +494,24 @@ function LevelScreen({id, st, back, goNext, onDone, sound}: any) {
         <button className={playing==='slow'?'on':''} onClick={()=>play('slow',baytNos,.65)}>{playing==='slow'?'⏹️ أوقف':'🐢 استمع ببطء'}</button>
         <button onClick={()=>setHide((hide+1)%4)}>🙈 إخفاء تدريجي ({['كامل','كلمة وكلمة','أوائل الكلمات','مخفي تماماً'][hide]})</button>
       </div>
-      <p className="hint">الصوت قراءة د. عبد العزيز الصيني ومحفوظ في التطبيق، يشتغل دون إنترنت. كرّر بصوت عالٍ 5 مرات، ثم أخفِ الكلمات تدريجياً حتى تسمع من ذاكرتك. بعدها التسميع ثم اختبار خليط — لازم 70% في كل واحد{pronTest ? `، وبعدهما اختبار نطق على حكم «${pronTest.title}» لازم فيه 100%` : ''} عشان يفتح المستوى البعديهو.</p>
+      <p className="hint">كرّر بصوت عالٍ 5 مرات، ثم أخفِ الكلمات تدريجياً حتى تسمع من ذاكرتك. بعدها التسميع ثم اختبار خليط — لازم 70% في كل واحد{pronTest ? `، وبعدهما اختبار نطق على حكم «${pronTest.title}» لازم فيه 100%` : ''} عشان يفتح المستوى البعديهو.</p>
       <button className="primary big" onClick={()=>setPhase('tasmee')}>🎙️ ابدأ التسميع</button>
     </section>}
 
-    {phase==='tasmee' && <Tasmee expected={expected} sound={sound}
-      onGrade={(g:any)=>{ setTasmee(g); }} next={()=>setPhase('quiz')} />}
+    {phase==='tasmee' && <Tasmee key={chunkIdx} expected={chunks[chunkIdx].text} sound={sound}
+      label={chunks.length > 1
+        ? `الجزء ${chunkIdx+1} من ${chunks.length} — الأبيات ${chunks[chunkIdx].from}–${chunks[chunkIdx].to}`
+        : undefined}
+      nextLabel={chunkIdx + 1 < chunks.length ? 'الجزء التالي ‹' : '📝 إلى الاختبار'}
+      onGrade={(g:any)=>{ const all = [...chunkGrades]; all[chunkIdx] = g; setChunkGrades(all);
+        const totW = all.reduce((n,x)=>n+(x?.expectedWords.length||0),0);
+        const hitW = all.reduce((n,x)=>n+(x?.hit.filter(Boolean).length||0),0);
+        setTasmee({ score: totW ? Math.round(hitW/totW*100) : 0,
+          mistakes: [...new Set(all.flatMap(x=>x?.mistakes||[]))] }); }}
+      next={()=>{ if (chunkIdx + 1 < chunks.length) setChunkIdx(chunkIdx + 1);
+                 else setPhase('quiz'); }} />}
 
-    {phase==='quiz' && <Quiz id={id} sound={sound} onFinish={(score:number)=>{
+    {phase==='quiz' && <Quiz id={id} sound={sound} questions={cp ? makeCumulativeQuiz(cp.upTo, Math.floor(Math.random()*1000)) : undefined} onFinish={(score:number)=>{
       setQuizScore(score);
       if (score >= PASS && pronTest) { onDone(tasmee.score, score, 0, tasmee.mistakes); setPhase('pron'); }
       else { onDone(tasmee.score, score, pronTest ? 0 : 100, tasmee.mistakes); setPhase('result'); } }} />}
@@ -492,18 +527,18 @@ function LevelScreen({id, st, back, goNext, onDone, sound}: any) {
          &nbsp; +{levelPoints(tasmee.score,quizScore)} نقطة كحد أقصى للمستوى</p>
       {tasmee.mistakes.length>0 && <><h3>كلمات تحتاج مراجعة</h3>
         <p className="mistakes">{tasmee.mistakes.map((m:string)=><span key={m}>{m}</span>)}</p></>}
-      {tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) && id<LEVELS.length &&
+      {tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) && SEQUENCE.indexOf(id) < SEQUENCE.length - 1 &&
         <button className="primary big" onClick={goNext}>المستوى التالي ‹</button>}
-      {tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) && id>=LEVELS.length &&
-        <p className="hint">🏆 ختمت تحفة الأطفال كلها، بارك الله فيك!</p>}
-      <button className={tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) && id<LEVELS.length ? 'ghost' : 'primary big'}
+      {tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) && SEQUENCE.indexOf(id) >= SEQUENCE.length - 1 &&
+        <p className="hint">🏆 ختمت تحفة الأطفال كلها وسمّعتها كاملة، بارك الله فيك!</p>}
+      <button className={tasmee.score>=PASS && quizScore>=PASS && (!pronTest || pronScore>=100) && SEQUENCE.indexOf(id) < SEQUENCE.length - 1 ? 'ghost' : 'primary big'}
         onClick={back}>رجوع للمستويات</button>
-      <button className="ghost" onClick={()=>{setPhase('learn'); setTasmee(null); setPronScore(0);}}>إعادة المستوى</button>
+      <button className="ghost" onClick={()=>{setPhase('learn'); setTasmee(null); setPronScore(0); setChunkIdx(0); setChunkGrades([]);}}>إعادة المستوى</button>
     </section>}
   </div>;
 }
 
-function Tasmee({expected, onGrade, next, sound}: any) {
+function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
   // ثلاث طرق: تسجيل دون إنترنت (تسمع نفسك وتقارن)، كتابة من الذاكرة بتصحيح
   // تلقائي دون إنترنت، وتصحيح صوتي تلقائي (يحتاج إنترنت غالباً في Chrome).
   const [mode, setMode] = useState<'record'|'type'|'voice'>(isNative() ? 'voice' : 'record');
@@ -594,7 +629,7 @@ function Tasmee({expected, onGrade, next, sound}: any) {
       setSaid((final+interim).trim()); };
     rec.onend = ()=>setListening(false);
     rec.onerror = ()=>{ setListening(false);
-      setRecErr('التعرف الصوتي ما اشتغل — غالباً يحتاج إنترنت. جرّب التسجيل أو الكتابة، ودي تشتغل دون إنترنت.'); };
+      setRecErr('التعرف الصوتي ما اشتغل — جرّب التسجيل أو الكتابة من الذاكرة.'); };
     recRef.current = rec; setSaid(''); setGrade(null); setRecErr(''); setListening(true); rec.start();
   };
   const stop = async () => {
@@ -606,14 +641,12 @@ function Tasmee({expected, onGrade, next, sound}: any) {
     recRef.current?.stop(); setListening(false); };
   const check = () => gradeWith(said);
   return <section className="page">
-    <h2>🎙️ التسميع</h2>
-    <p className="hint">{isNative()
-      ? 'سمّع البيتين من ذاكرتك، والتطبيق حيوقف براهو لمن تخلّص ويوريك النتيجة. التصحيح الصوتي يشتغل داخل تلفونك دون إنترنت، وصوتك ما بيطلع منو.'
-      : 'سمّع البيتين من ذاكرتك، والتطبيق حيوقف براهو لمن تخلّص ويوريك النتيجة. التسجيل والكتابة يشتغلوا دون إنترنت؛ التصحيح الصوتي التلقائي غالباً يحتاج إنترنت.'}</p>
+    <h2>🎙️ التسميع{label ? ` — ${label}` : ''}</h2>
+    <p className="hint">سمّع من ذاكرتك، والتطبيق حيوقف براهو لمن تخلّص ويوريك النتيجة والأغلاط.</p>
     <div className="tools">
-      <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>🎙️ سجّل واسمع نفسك (دون إنترنت)</button>
-      <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>✍️ بالكتابة من الذاكرة (دون إنترنت)</button>
-      <button className={mode==='voice'?'on':''} onClick={()=>setMode('voice')}>🤖 تصحيح صوتي تلقائي{isNative() ? ' (دون إنترنت)' : ' (يحتاج إنترنت)'}</button>
+      <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>🎙️ سجّل واسمع نفسك</button>
+      <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>✍️ بالكتابة من الذاكرة</button>
+      <button className={mode==='voice'?'on':''} onClick={()=>setMode('voice')}>🤖 تصحيح صوتي تلقائي</button>
     </div>
     {recErr && <p className="hint warn">{recErr}</p>}
     {mode==='record' && <>
@@ -633,8 +666,8 @@ function Tasmee({expected, onGrade, next, sound}: any) {
       </div>}
     </>}
     {mode==='voice' && <>
-      {!isNative() && !SR && <p className="hint warn">التعرف الصوتي غير متاح في هذا المتصفح — استخدم التسجيل أو الكتابة، ودي تشتغل دون إنترنت.</p>}
-      {isNative() && !listening && !said && <p className="hint">أول مرة قد يأخذ تحميل نموذج الصوت ثواني. سمّع بوضوح وبسرعة عادية.</p>}
+      {!isNative() && !SR && <p className="hint warn">استخدم التسجيل أو الكتابة من الذاكرة.</p>}
+      {isNative() && !listening && !said && <p className="hint">سمّع بوضوح وبسرعة عادية.</p>}
       {!listening ? <button className="primary big" onClick={start} disabled={!isNative() && !SR}>🎙️ ابدأ التسميع</button>
                   : <button className="primary big stop" onClick={stop}>⏹️ أوقف — خلصت</button>}
       <p className="said">{said || '… كلامك حيظهر هنا'}</p>
@@ -648,10 +681,10 @@ function Tasmee({expected, onGrade, next, sound}: any) {
       <h3>نتيجتك: {grade.score}% {grade.score>=PASS?'✓ ناجح':'— تحتاج 70%'}</h3>
       <p className="diff">{grade.expectedWords.map((w:string,i:number)=>
         <span key={i} className={grade.hit[i]?'ok':'miss'}>{w} </span>)}</p>
-      <p className="hint">الكلمات الحمراء فاتتك أو اختلفت. {grade.score>=PASS?'تقدر تكمل للاختبار.':'الاختبار مقفول لحد ما تجيب 70% في التسميع — راجع الكلمات الحمراء وسمّع تاني.'}</p>
+      <p className="hint">الكلمات الحمراء فاتتك أو اختلفت. {grade.score>=PASS?'أحسنت، كمّل.':'راجع الكلمات الحمراء وسمّع تاني — لازم 70% عشان تكمل.'}</p>
       {grade.score>=PASS
-        ? <button className="primary big" onClick={next}>📝 إلى الاختبار الخليط</button>
-        : <><button className="primary big" disabled>🔒 الاختبار مقفول — لازم 70% في التسميع</button>
+        ? <button className="primary big" onClick={next}>{nextLabel || '📝 إلى الاختبار الخليط'}</button>
+        : <><button className="primary big" disabled>🔒 لازم 70% في التسميع عشان تكمل</button>
             <button className="ghost" onClick={()=>{setGrade(null); setSaid(''); setClipUrl(null);
               setRevealed(false); setMissed(new Set()); autoRef.current=false;}}>🎙️ سمّع تاني</button></>}
     </div>}
@@ -672,6 +705,8 @@ function PronTestScreen({test, onFinish, sound}: any) {
   const [err, setErr] = useState('');
   const [clipUrl, setClipUrl] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  const [stage, setStage] = useState<'pron'|'hukm'|'why'>('pron');
+  const [pickedOpt, setPickedOpt] = useState<string | null>(null);
   const stopRef = useRef<null | (() => Promise<string>)>(null);
   const mrRef = useRef<any>(null); const chunksRef = useRef<Blob[]>([]);
   const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -682,6 +717,7 @@ function PronTestScreen({test, onFinish, sound}: any) {
   const mark = (ok: boolean) => {
     setAttempts(a => a + 1);
     beep(ok ? 'good' : 'bad', sound);
+    if (ok && word.hukm && stage === 'pron') { setStage('hukm'); setPickedOpt(null); return; }
     if (ok) {
       const next = [...state]; next[i] = 'right'; setState(next);
       setSaid(''); setTyped(''); setClipUrl(null); setErr('');
@@ -711,7 +747,7 @@ function PronTestScreen({test, onFinish, sound}: any) {
         setErr('ما قدرنا نشغّل التعرف الصوتي — اسمح بالمايك، أو جرّب التسجيل أو الكتابة.'); }
       return;
     }
-    if (!SR) { setErr('التعرف الصوتي غير متاح في هذا المتصفح — استخدم التسجيل أو الكتابة، ودي تشتغل دون إنترنت.'); return; }
+    if (!SR) { setErr('استخدم التسجيل أو الكتابة من الذاكرة.'); return; }
     const rec = new SR(); rec.lang = 'ar-SA'; rec.interimResults = true; rec.continuous = false;
     let final = '';
     rec.onresult = (e: any) => { let interim = '';
@@ -720,7 +756,7 @@ function PronTestScreen({test, onFinish, sound}: any) {
       if (checkPron(word, text)) { try { rec.stop(); } catch { /* */ } setListening(false); mark(true); } };
     rec.onend = () => setListening(false);
     rec.onerror = () => { setListening(false);
-      setErr('التعرف الصوتي ما اشتغل — في الويب غالباً يحتاج إنترنت. التسجيل والكتابة يشتغلا دون إنترنت.'); };
+      setErr('التعرف الصوتي ما اشتغل — جرّب التسجيل أو الكتابة.'); };
     stopRef.current = async () => { try { rec.stop(); } catch { /* */ } return final.trim(); };
     setListening(true); rec.start();
   };
@@ -749,8 +785,7 @@ function PronTestScreen({test, onFinish, sound}: any) {
     <h2>🗣️ اختبار النطق — {test.title}</h2>
     <p className="hint">الاختبار الثالث: انطق كل كلمة من القرآن على حكم هذا المستوى.
       لازم <b>100%</b> عشان يفتح المستوى البعديهو — الكلمة الغلط بتتعاد لحد ما تصح.
-      {isNative() ? ' التصحيح الصوتي يشتغل داخل تلفونك دون إنترنت.'
-        : ' في الويب: التصحيح الصوتي التلقائي غالباً يحتاج إنترنت، والتسجيل والكتابة يشتغلا دون إنترنت.'}</p>
+      {test.words[0]?.hukm ? ' وبعد نطق كل كلمة: ما حكمها؟ وليه نُطقت كده؟' : ''}</p>
     {test.note && <p className="hint warn">{test.note}</p>}
     <div className="bar"><i style={{width:(rightCount/test.words.length*100)+'%'}}/></div>
     <p className="kind">صحّت {rightCount} من {test.words.length} • محاولاتك {attempts}</p>
@@ -762,34 +797,55 @@ function PronTestScreen({test, onFinish, sound}: any) {
     {!doneAll && <>
       <div className="bayt">
         <p className="verse">{word.text}</p>
-        <p className="sharh">🏷️ {word.tag} • 📖 {word.ref}</p>
+        <p className="sharh">{word.hukm ? `📖 ${word.ref}` : `🏷️ ${word.tag} • 📖 ${word.ref}`}</p>
       </div>
-      <div className="tools">
+      {stage !== 'pron' && word.hukm && <div className="grade">
+        <h3>{stage === 'hukm' ? 'ما حكم هذه الكلمة؟' : 'وليه نُطقت كده؟'}</h3>
+        {(stage === 'hukm' ? word.hukmOptions! : word.whyOptions!).map((o: string) =>
+          <button key={o} disabled={!!pickedOpt}
+            className={'opt' + (pickedOpt ? (o === (stage === 'hukm' ? word.hukm : word.why) ? ' right'
+              : o === pickedOpt ? ' wrong' : '') : '')}
+            onClick={() => { setPickedOpt(o);
+              const correct = o === (stage === 'hukm' ? word.hukm : word.why);
+              beep(correct ? 'good' : 'bad', sound);
+              if (!correct) setAttempts(a => a + 1); }}>{o}</button>)}
+        {pickedOpt && (pickedOpt === (stage === 'hukm' ? word.hukm : word.why)
+          ? <button className="primary big" onClick={() => {
+              if (stage === 'hukm') { setStage('why'); setPickedOpt(null); }
+              else { setStage('pron'); setPickedOpt(null);
+                const next = [...state]; next[i] = 'right'; setState(next);
+                setSaid(''); setTyped(''); setClipUrl(null); setErr('');
+                const nxt = next.findIndex(x => x !== 'right'); if (nxt >= 0) setI(nxt); } }}>
+              {stage === 'hukm' ? 'صح ✓ — وليه؟' : 'صح ✓ — الكلمة التالية'}</button>
+          : <button className="primary big" onClick={() => setPickedOpt(null)}>
+              ✗ ما صح — حاول تاني (لازم 100%)</button>)}
+      </div>}
+      {stage === 'pron' && <div className="tools">
         <button className={mode==='voice'?'on':''} onClick={()=>setMode('voice')}>
-          🤖 انطق والتصحيح تلقائي{isNative() ? ' (دون إنترنت)' : ' (يحتاج إنترنت)'}</button>
-        <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>🎙️ سجّل وقارن بنفسك (دون إنترنت)</button>
-        <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>✍️ اكتبها (دون إنترنت)</button>
-      </div>
+          🤖 انطق والتصحيح تلقائي</button>
+        <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>🎙️ سجّل وقارن بنفسك</button>
+        <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>✍️ اكتبها</button>
+      </div>}
       {err && <p className="hint warn">{err}</p>}
-      {mode==='voice' && <>
+      {stage==='pron' && mode==='voice' && <>
         {!listening ? <button className="primary big" onClick={startVoice}>🎙️ انطق الكلمة</button>
                     : <button className="primary big stop" onClick={stopVoice}>⏹️ خلصت — راجع نطقي</button>}
         <p className="said">{said || '… نطقك حيظهر هنا'}</p>
-        {state[i]==='wrong' && <p className="hint warn">✗ ما صحّت بعد — ركّز على الحكم ({word.tag}) وانطقها تاني.</p>}
+        {state[i]==='wrong' && <p className="hint warn">✗ ما صحّت بعد — ركّز وانطقها تاني.</p>}
       </>}
-      {mode==='record' && <>
+      {stage==='pron' && mode==='record' && <>
         {!recording ? <button className="primary big" onClick={startRec}>🎙️ سجّل نطقك</button>
                     : <button className="primary big stop" onClick={stopRec}>⏹️ أوقف التسجيل</button>}
         {clipUrl && !recording && <div className="grade">
           <audio controls src={clipUrl} style={{width:'100%'}} />
-          <p className="hint">اسمع نفسك بصدق: هل طبّقت الحكم ({word.tag})؟ علّم على كل كلمة بنفسك:</p>
+          <p className="hint">اسمع نفسك بصدق: هل طبّقت الحكم صح؟ علّم على كل كلمة بنفسك:</p>
           <div className="tools">
             <button className="primary" onClick={()=>mark(true)}>✓ نطقتها صح</button>
             <button className="ghost" onClick={()=>mark(false)}>✗ غلطت — أعيدها</button>
           </div>
         </div>}
       </>}
-      {mode==='type' && <>
+      {stage==='pron' && mode==='type' && <>
         <input value={typed} onChange={e=>setTyped(e.target.value)} placeholder="اكتب الكلمة كما تنطقها…"/>
         <button className="primary big" disabled={!typed.trim()}
           onClick={()=>mark(checkPron(word, typed))}>راجع</button>
@@ -804,9 +860,9 @@ function PronTestScreen({test, onFinish, sound}: any) {
   </section>;
 }
 
-function Quiz({id, onFinish, sound}: any) {
+function Quiz({id, onFinish, sound, questions}: any) {
   const [attempt] = useState(()=>Math.floor(Math.random()*1000));
-  const qs = useMemo(()=>makeQuiz(id, attempt), [id, attempt]);
+  const qs = useMemo(()=>questions ?? makeQuiz(id, attempt), [id, attempt, questions]);
   const [i, setI] = useState(0); const [picked, setPicked] = useState<string|null>(null);
   const [right, setRight] = useState(0);
   const q: Q = qs[i];

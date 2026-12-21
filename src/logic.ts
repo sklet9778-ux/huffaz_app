@@ -91,3 +91,34 @@ export const PASS = 70;
 export const levelPoints = (tasmee: number, quiz: number) => Math.round(tasmee*0.6 + quiz*0.4) * 2;
 export const starsFor = (tasmee: number, quiz: number) =>
   tasmee >= 95 && quiz >= 90 ? 3 : tasmee >= 85 && quiz >= 80 ? 2 : tasmee >= PASS && quiz >= PASS ? 1 : 0;
+
+/** اختبار تراكمي في المحفوظ كاملاً من بداية المتن إلى البيت upTo. */
+export function makeCumulativeQuiz(upTo: number, attempt = 0): Q[] {
+  const r = rng(upTo * 131 + attempt * 17 + 3);
+  const pool = ABYAT.slice(0, upTo);
+  const idx = shuffle(pool.map((_, i) => i), r);
+  const qs: Q[] = [];
+  const othersOf = (i: number) => shuffle(pool.filter((_, k) => k !== i), r);
+  for (const i of idx) {
+    if (qs.length >= 15) break;
+    const b = pool[i], o = othersOf(i), kind = qs.length % 5;
+    if (kind === 0) qs.push({ kind: 'إكمال البيت', prompt: `البيت ${i + 1}: أكمل: «${b.sadr} …»`,
+      options: shuffle([b.ajuz, ...o.slice(0, 3).map(x => x.ajuz)], r), answer: b.ajuz, explain: b.sharh });
+    else if (kind === 1) qs.push({ kind: 'معنى البيت', prompt: `ما معنى: «${b.sadr} * ${b.ajuz}»؟`,
+      options: shuffle([b.sharh, ...o.slice(0, 3).map(x => x.sharh)], r), answer: b.sharh, explain: `من باب: ${b.bab}` });
+    else if (kind === 2) { const w = b.sadr.split(' '); const cut = w[w.length - 1];
+      const lw = [...new Set(pool.flatMap(x => `${x.sadr} ${x.ajuz}`.split(' ')))];
+      qs.push({ kind: 'الكلمة الناقصة', prompt: `ما الكلمة الناقصة؟ «${w.slice(0, -1).join(' ')} … ${b.ajuz}»`,
+        options: shuffle([cut, ...shuffle(lw.filter(x => x !== cut), r).slice(0, 3)], r), answer: cut, explain: b.sharh }); }
+    else if (kind === 3 && i + 1 < upTo) { const nxt = pool[i + 1];
+      qs.push({ kind: 'البيت التالي', prompt: `ما البيت الذي يلي: «${b.sadr} * ${b.ajuz}»؟`,
+        options: shuffle([`${nxt.sadr} * ${nxt.ajuz}`,
+          ...o.filter(x => x !== nxt).slice(0, 3).map(x => `${x.sadr} * ${x.ajuz}`)], r),
+        answer: `${nxt.sadr} * ${nxt.ajuz}`, explain: nxt.sharh }); }
+    else qs.push({ kind: 'من أي باب؟', prompt: `البيت «${b.sadr}…» من باب:`,
+      options: shuffle([b.bab, ...shuffle([...new Set(ABYAT.map(x => x.bab))].filter(x => x !== b.bab), r).slice(0, 3)], r),
+      answer: b.bab, explain: b.sharh });
+  }
+  qs.forEach(q => { q.options = [...new Set(q.options)]; });
+  return qs.filter(q => q.options.length >= 2 && q.options.includes(q.answer));
+}
