@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ABYAT, COMING, LEVELS, SOURCE } from './data';
-import { gradeTasmee, levelPoints, makeQuiz, PASS, starsFor, type Q } from './logic';
+import { gradeTasmee, levelPoints, makeQuiz, PASS, tasmeeComplete, starsFor, type Q } from './logic';
 import { ADHKAR, CAT_LABELS, INTERVAL_PRESETS, adhkarDue, adhkarPool, clampInterval,
   dailyDue, dayStr, defaultReminders, nextDailyAt, nextDhikr,
   type DhikrCat, type ReminderSettings } from './reminders';
@@ -180,7 +180,8 @@ export default function App() {
     });
   };
 
-  if (level) return <LevelScreen id={level} st={st} back={() => setLevel(null)}
+  if (level) return <LevelScreen key={level} id={level} st={st} back={() => setLevel(null)}
+    goNext={() => setLevel(Math.min(level + 1, LEVELS.length))}
     onDone={(t:number,q:number,m:string[])=>saveResult(level,t,q,m)} sound={st.sound} />;
 
   return (
@@ -393,7 +394,7 @@ function Me({st, setSt}: any) {
   </section>;
 }
 
-function LevelScreen({id, st, back, onDone, sound}: any) {
+function LevelScreen({id, st, back, goNext, onDone, sound}: any) {
   const lv = LEVELS[id-1];
   const [phase, setPhase] = useState<'learn'|'tasmee'|'quiz'|'result'>('learn');
   const [hide, setHide] = useState(0); // 0 كامل،1 إخفاء كلمات،2 أوائل،3 مخفي
@@ -447,7 +448,12 @@ function LevelScreen({id, st, back, onDone, sound}: any) {
          &nbsp; +{levelPoints(tasmee.score,quizScore)} نقطة كحد أقصى للمستوى</p>
       {tasmee.mistakes.length>0 && <><h3>كلمات تحتاج مراجعة</h3>
         <p className="mistakes">{tasmee.mistakes.map((m:string)=><span key={m}>{m}</span>)}</p></>}
-      <button className="primary big" onClick={back}>رجوع للمستويات</button>
+      {tasmee.score>=PASS && quizScore>=PASS && id<LEVELS.length &&
+        <button className="primary big" onClick={goNext}>المستوى التالي ‹</button>}
+      {tasmee.score>=PASS && quizScore>=PASS && id>=LEVELS.length &&
+        <p className="hint">🏆 ختمت تحفة الأطفال كلها، بارك الله فيك!</p>}
+      <button className={tasmee.score>=PASS && quizScore>=PASS && id<LEVELS.length ? 'ghost' : 'primary big'}
+        onClick={back}>رجوع للمستويات</button>
       <button className="ghost" onClick={()=>{setPhase('learn'); setTasmee(null);}}>إعادة المستوى</button>
     </section>}
   </div>;
@@ -468,8 +474,12 @@ function Tasmee({expected, onGrade, next, sound}: any) {
   const [missed, setMissed] = useState<Set<number>>(new Set());
   const [revealed, setRevealed] = useState(false);
   const expWords = expected.split(/\s+/).filter(Boolean);
+  const autoRef = useRef(false); const silenceRef = useRef<any>(null);
+  const gradeWith = (text: string) => { const g = gradeTasmee(expected, text);
+    setGrade(g); onGrade(g); beep(g.score>=PASS?'good':'bad', sound); };
   const startRec = async () => {
     setRecErr(''); setGrade(null); setRevealed(false); setMissed(new Set());
+    autoRef.current = false; setClipUrl(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mr = new MediaRecorder(stream);
@@ -481,6 +491,25 @@ function Tasmee({expected, onGrade, next, sound}: any) {
         setClipUrl(URL.createObjectURL(blob)); setRecording(false);
       };
       mrRef.current = mr; mr.start(); setRecording(true);
+      // إيقاف تلقائي: بعد ما تتكلم ويسكت الصوت ٣.٥ ثانية، نوقف ونعرض المقارنة طوالي
+      try {
+        const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const an = ctx.createAnalyser(); an.fftSize = 512;
+        ctx.createMediaStreamSource(stream).connect(an);
+        const buf = new Uint8Array(an.frequencyBinCount);
+        let heard = false, lastLoud = Date.now();
+        const iv = setInterval(() => {
+          an.getByteTimeDomainData(buf);
+          let sum = 0; for (const v of buf) sum += (v-128)*(v-128);
+          const rms = Math.sqrt(sum/buf.length)/128;
+          if (rms > 0.03) { heard = true; lastLoud = Date.now(); }
+          else if (heard && Date.now()-lastLoud > 3500 && !autoRef.current) {
+            autoRef.current = true; clearInterval(iv); ctx.close().catch(()=>{});
+            setRevealed(true); stopRec();
+          }
+        }, 250);
+        mr.addEventListener('stop', () => { clearInterval(iv); ctx.close().catch(()=>{}); });
+      } catch { /* بدون تحليل صوت: الإيقاف اليدوي يبقى متاحاً */ }
     } catch { setRecErr('ما قدرنا نوصل للمايك — اسمح للتطبيق بالمايك من إعدادات المتصفح، أو استخدم الكتابة من الذاكرة.'); }
   };
   const stopRec = () => { try { mrRef.current?.stop(); } catch { setRecording(false); } };
@@ -493,20 +522,28 @@ function Tasmee({expected, onGrade, next, sound}: any) {
   const start = () => {
     if (!SR) { setMode('type'); return; }
     const rec = new SR(); rec.lang='ar-SA'; rec.interimResults=true; rec.continuous=true;
-    let final = '';
+    let final = ''; autoRef.current = false;
+    const finishAuto = (text: string) => { if (autoRef.current) return; autoRef.current = true;
+      clearTimeout(silenceRef.current); try { rec.stop(); } catch { /* */ }
+      setListening(false); setSaid(text); gradeWith(text); };
     rec.onresult = (e:any)=>{ let interim=''; for (const r of e.results) (r.isFinal? final+=r[0].transcript+' ' : interim+=r[0].transcript);
-      setSaid((final+interim).trim()); };
+      const text = (final+interim).trim(); setSaid(text);
+      clearTimeout(silenceRef.current);
+      // اكتمل البيتان: نوقف ونروح للنتيجة طوالي دون ما تضغط إيقاف
+      if (tasmeeComplete(expected, text)) silenceRef.current = setTimeout(()=>finishAuto(text), 700);
+      // أو سكوت طويل بعد تسميع أغلبه صحيح
+      else if (gradeTasmee(expected, text).score >= PASS)
+        silenceRef.current = setTimeout(()=>finishAuto(text), 6000); };
     rec.onend = ()=>setListening(false);
     rec.onerror = ()=>{ setListening(false);
       setRecErr('التعرف الصوتي ما اشتغل — غالباً يحتاج إنترنت. جرّب التسجيل أو الكتابة، ودي تشتغل دون إنترنت.'); };
     recRef.current = rec; setSaid(''); setGrade(null); setRecErr(''); setListening(true); rec.start();
   };
   const stop = () => { recRef.current?.stop(); setListening(false); };
-  const check = () => { const g = gradeTasmee(expected, said); setGrade(g); onGrade(g);
-    beep(g.score>=PASS?'good':'bad', sound); };
+  const check = () => gradeWith(said);
   return <section className="page">
     <h2>🎙️ التسميع</h2>
-    <p className="hint">سمّع البيتين من ذاكرتك. التسجيل والكتابة يشتغلوا دون إنترنت؛ التصحيح الصوتي التلقائي غالباً يحتاج إنترنت.</p>
+    <p className="hint">سمّع البيتين من ذاكرتك، والتطبيق حيوقف براهو لمن تخلّص ويوريك النتيجة. التسجيل والكتابة يشتغلوا دون إنترنت؛ التصحيح الصوتي التلقائي غالباً يحتاج إنترنت.</p>
     <div className="tools">
       <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>🎙️ سجّل واسمع نفسك (دون إنترنت)</button>
       <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>✍️ بالكتابة من الذاكرة (دون إنترنت)</button>

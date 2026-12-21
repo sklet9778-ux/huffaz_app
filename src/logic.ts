@@ -20,24 +20,53 @@ export function gradeTasmee(expected: string, said: string) {
   return { score: e.length ? Math.round(correct/e.length*100) : 0, hit, expectedWords: e, saidWords: a,
            mistakes: e.filter((_,k)=>!hit[k]) };
 }
+/** هل اكتمل التسميع؟ تغطية عالية وآخر كلمات البيتين وصلت — للإيقاف التلقائي. */
+export function tasmeeComplete(expected: string, said: string): boolean {
+  const g = gradeTasmee(expected, said);
+  const tail = g.hit.slice(-2);
+  return g.score >= 85 && tail.every(Boolean) && g.saidWords.length >= g.expectedWords.length - 3;
+}
 function rng(seed: number) { let s = seed*2654435761 % 4294967296; return () => (s = (s*1664525+1013904223)%4294967296)/4294967296; }
 const shuffle = <T,>(arr: T[], r: () => number) => { const a=[...arr]; for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; };
 export interface Q { kind: string; prompt: string; options: string[]; answer: string; explain: string }
 export function makeQuiz(levelId: number, attempt = 0): Q[] {
+  // كل الأسئلة عن بيتي هذا المستوى فقط — لا بيت تالٍ ولا محتوى من مستويات لاحقة.
+  // (الخيارات الخاطئة مجرد بدائل مشتتة، والسؤال وإجابته من هذا المستوى.)
   const lv = LEVELS[levelId-1]; const r = rng(levelId*97 + attempt*13 + 7);
   const others = shuffle(ABYAT.filter(b => !lv.abyat.includes(b)), r);
+  const levelWords = [...new Set(lv.abyat.flatMap(b => `${b.sadr} ${b.ajuz}`.split(' ')))];
   const qs: Q[] = [];
   lv.abyat.forEach((b, bi) => {
-    qs.push({ kind:'إكمال البيت', prompt:`أكمل: «${b.sadr} …»`,
+    const tag = lv.abyat.length > 1 ? `البيت ${bi===0?'الأول':'الثاني'}: ` : '';
+    qs.push({ kind:'إكمال البيت', prompt:`${tag}أكمل: «${b.sadr} …»`,
       options: shuffle([b.ajuz, others[bi*2].ajuz, others[bi*2+1].ajuz, others[bi*2+2].ajuz], r),
       answer: b.ajuz, explain: b.sharh });
+    qs.push({ kind:'إكمال البيت', prompt:`${tag}ما صدر البيت الذي عجزه: «… ${b.ajuz}»؟`,
+      options: shuffle([b.sadr, others[bi*2+3].sadr, others[bi*2+4].sadr, others[bi*2+5].sadr], r),
+      answer: b.sadr, explain: b.sharh });
     const w = b.sadr.split(' '); const cut = w[w.length-1];
-    qs.push({ kind:'الكلمة الناقصة', prompt:`ما الكلمة الناقصة؟ «${w.slice(0,-1).join(' ')} … ${b.ajuz}»`,
-      options: shuffle([cut, others[bi*3+3].sadr.split(' ').pop()!, others[bi*3+4].ajuz.split(' ').pop()!, others[bi*3+5].sadr.split(' ')[0]], r),
+    qs.push({ kind:'الكلمة الناقصة', prompt:`${tag}ما الكلمة الناقصة؟ «${w.slice(0,-1).join(' ')} … ${b.ajuz}»`,
+      options: shuffle([cut, ...shuffle(levelWords.filter(x=>x!==cut), r).slice(0,3)], r),
       answer: cut, explain: b.sharh });
-    qs.push({ kind:'معنى البيت', prompt:`ما معنى: «${b.sadr} * ${b.ajuz}»؟`,
+    const aw = b.ajuz.split(' '); const mid = Math.floor(aw.length/2); const acut = aw[mid];
+    qs.push({ kind:'الكلمة الناقصة', prompt:`${tag}ما الكلمة الناقصة؟ «${b.sadr} ${aw.map((x,i)=>i===mid?'…':x).join(' ')}»`,
+      options: shuffle([acut, ...shuffle(levelWords.filter(x=>x!==acut), r).slice(0,3)], r),
+      answer: acut, explain: b.sharh });
+    qs.push({ kind:'معنى البيت', prompt:`${tag}ما معنى: «${b.sadr} * ${b.ajuz}»؟`,
       options: shuffle([b.sharh, others[bi*2+6].sharh, others[bi*2+7].sharh, others[bi*2+8].sharh], r),
       answer: b.sharh, explain: `من باب: ${b.bab}` });
+    const scrambled = shuffle(w, r).join(' ');
+    qs.push({ kind:'ترتيب الكلمات', prompt:`${tag}ما الترتيب الصحيح لكلمات صدر البيت؟`,
+      options: shuffle([b.sadr, scrambled, [...w].reverse().join(' '),
+        shuffle(w, r).join(' ')], r),
+      answer: b.sadr, explain: `«${b.sadr} * ${b.ajuz}»` });
+    qs.push({ kind:'أول كلمة', prompt:`${tag}بأي كلمة يبدأ البيت «… ${b.ajuz}»؟`,
+      options: shuffle([w[0], ...shuffle(levelWords.filter(x=>x!==w[0]), r).slice(0,3)], r),
+      answer: w[0], explain: `«${b.sadr} * ${b.ajuz}»` });
+    qs.push({ kind:'آخر كلمة', prompt:`${tag}بأي كلمة ينتهي البيت «${b.sadr} …»؟`,
+      options: shuffle([aw[aw.length-1],
+        ...shuffle(levelWords.filter(x=>x!==aw[aw.length-1]), r).slice(0,3)], r),
+      answer: aw[aw.length-1], explain: `«${b.sadr} * ${b.ajuz}»` });
   });
   const b0 = lv.abyat[0];
   qs.push({ kind:'صح أم خطأ', prompt:`صح أم خطأ؟ شرح البيت «${b0.sadr}…» هو: ${b0.sharh}`,
@@ -45,23 +74,17 @@ export function makeQuiz(levelId: number, attempt = 0): Q[] {
   const wrong = others[10];
   qs.push({ kind:'صح أم خطأ', prompt:`صح أم خطأ؟ البيت «${b0.sadr}…» معناه: ${wrong.sharh}`,
     options:['صح','خطأ'], answer:'خطأ', explain:`الصحيح: ${b0.sharh}` });
+  if (lv.abyat.length === 2) {
+    const w1 = lv.abyat[1].sadr.split(' ')[0];
+    qs.push({ kind:'في أي بيت؟', prompt:`كلمة «${w1}» وردت في أي بيت من بيتي هذا المستوى؟`,
+      options:['البيت الأول','البيت الثاني'], answer:'البيت الثاني',
+      explain:`«${lv.abyat[1].sadr} * ${lv.abyat[1].ajuz}»` });
+  }
   qs.push({ kind:'من أي باب؟', prompt:`بيتا هذا المستوى من باب:`,
     options: shuffle([lv.bab, ...shuffle([...new Set(ABYAT.map(b=>b.bab))].filter(x=>x!==lv.bab), r).slice(0,3)], r),
     answer: lv.bab, explain: SOURCE_HINT });
-  const next = ABYAT[lv.abyat.length + (levelId-1)*2];
-  if (next) qs.push({ kind:'البيت التالي', prompt:`ما البيت الذي يلي مباشرة آخر بيت في هذا المستوى؟`,
-    options: shuffle([`${next.sadr} * ${next.ajuz}`, ...others.slice(12,15).map(b=>`${b.sadr} * ${b.ajuz}`)], r),
-    answer: `${next.sadr} * ${next.ajuz}`, explain:'ترتيب أبيات المتن كما نظمها الجمزوري.' });
-  else qs.push({ kind:'عدد الأبيات', prompt:'كم عدد أبيات تحفة الأطفال؟',
-    options: shuffle(['61 بيتاً','34 بيتاً','100 بيت','40 بيتاً'], r), answer:'61 بيتاً',
-    explain:'«أبياته ندٌّ بدا لذي النهى» أي 61 بحساب الجمّل.' });
-  if (lv.abyat.length===1) {
-    qs.push({kind:'الناظم',prompt:'من ناظم تحفة الأطفال؟',options:shuffle(['سليمان الجمزوري','محمد بن الجزري','الشاطبي','ابن مالك'],r),answer:'سليمان الجمزوري',explain:'«دوماً سليمان هو الجمزوري».'});
-    qs.push({kind:'الشيخ',prompt:'عمّن أخذ الجمزوري هذا النظم؟',options:shuffle(['شيخه علي الميهي','الإمام الشافعي','حفص عن عاصم','ورش عن نافع'],r),answer:'شيخه علي الميهي',explain:'«عن شيخنا الميهي ذي الكمال».'});
-    qs.push({kind:'الموضوع',prompt:'موضوع تحفة الأطفال الأساسي:',options:shuffle(['أحكام النون الساكنة والتنوين والمدود','أحكام الميراث','علم النحو','أصول الفقه'],r),answer:'أحكام النون الساكنة والتنوين والمدود',explain:'«في النون والتنوين والمدود».'});
-  }
   qs.forEach(q=>{ q.options=[...new Set(q.options)]; });
-  return shuffle(qs.filter(q=>q.options.length>=2), r).slice(0, 10);
+  return shuffle(qs.filter(q=>q.options.length>=2 && q.options.includes(q.answer)), r).slice(0, 10);
 }
 const SOURCE_HINT = 'راجع شرح البيتين في المستوى.';
 export const PASS = 70;
