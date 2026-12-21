@@ -96,7 +96,16 @@ export const starsFor = (tasmee: number, quiz: number) =>
 export function makeCumulativeQuiz(upTo: number, attempt = 0): Q[] {
   const r = rng(upTo * 131 + attempt * 17 + 3);
   const pool = ABYAT.slice(0, upTo);
-  const idx = shuffle(pool.map((_, i) => i), r);
+  // توزيع بالتناوب على الأبواب المحفوظة كلها من البيت الأول، لا آخر باب فقط
+  const byBab = new Map<string, number[]>();
+  pool.forEach((b, i) => { if (!byBab.has(b.bab)) byBab.set(b.bab, []); byBab.get(b.bab)!.push(i); });
+  const groups = [...byBab.values()].map(g => shuffle(g, r));
+  const idx: number[] = [];
+  for (let round = 0; idx.length < pool.length; round++) {
+    let added = false;
+    for (const g of groups) if (g[round] !== undefined) { idx.push(g[round]); added = true; }
+    if (!added) break;
+  }
   const qs: Q[] = [];
   const othersOf = (i: number) => shuffle(pool.filter((_, k) => k !== i), r);
   for (const i of idx) {

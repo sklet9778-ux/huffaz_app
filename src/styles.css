@@ -60,3 +60,12 @@ label{display:block;margin:14px 0;font-weight:600}.switch input{width:auto;margi
 .wordchip.ok{color:#15803d}.wordchip.miss{color:#dc2626;background:#fef2f2;border-color:#fecaca;font-weight:800;text-decoration:line-through}
 
 .update-actions{margin:10px 0 2px}.update-btn{display:inline-block;text-decoration:none}
+.profile-card{display:flex;align-items:center;gap:14px;background:linear-gradient(135deg,#ede9fe,#fce7f3);border-radius:20px;padding:16px;margin:12px 0}
+.profile-avatar{font-size:40px;background:#fff;border-radius:50%;width:72px;height:72px;display:grid;place-content:center;flex:none}
+.profile-card b{display:block;font-size:20px;color:#2e1065}.profile-card small{color:#7a7390}
+.me-h{color:#2e1065;margin:22px 0 8px}
+.avatar-group{margin:10px 0}.avatar-group small{color:#8a84a3;font-weight:700}
+.avatar-row{display:flex;gap:10px;margin-top:6px}
+.avatar-pick{font-size:30px;background:#fff;border:2px solid #eee9f8;border-radius:50%;width:60px;height:60px;cursor:pointer}
+.avatar-pick.on{border-color:#7c3aed;background:#f5f3ff;box-shadow:0 4px 14px #7c3aed33}
+.avatar-btn{font-size:24px}

@@ -4,15 +4,17 @@ import { gradeTasmee, levelPoints, makeCumulativeQuiz, makeQuiz, norm, PASS, tas
 import { SEQUENCE, checkpointById, cumulativeChunks, pronTestFor } from './cumulative';
 import { exactAlarmGranted, isNative, nativeAskPerm, nativeNotify, nativePermState, openExactAlarmSettings, scheduleNativeReminders, voskStart } from './native';
 import { checkPron } from './pron';
+import { AVATAR_GROUPS, DEFAULT_AVATAR, avatarById, isAvatarId } from './profile';
+import { backupCode, backupFileText, parseBackup } from './backup';
 import { checkForUpdate, dismissUpdate, type UpdateInfo } from './update';
 import { ADHKAR, CAT_LABELS, INTERVAL_PRESETS, adhkarDue, adhkarPool, clampInterval,
   dailyDue, dayStr, defaultReminders, nextDailyAt, nextDhikr,
   type DhikrCat, type ReminderSettings } from './reminders';
 
 interface LevelState { tasmee: number; quiz: number; pron?: number; done: boolean; lastReview?: string }
-interface Profile { name: string; points: number }
+interface Profile { name: string; points: number; avatar?: string }
 interface State {
-  name: string; levels: Record<number, LevelState>; points: number;
+  name: string; avatar: string; levels: Record<number, LevelState>; points: number;
   streak: number; lastDay: string; mistakes: string[]; sound: boolean;
   profiles: Profile[]; badges: string[]; dailyGoal: number; todayCount: number; today: string;
   reminders: ReminderSettings;
@@ -20,13 +22,14 @@ interface State {
 }
 const KEY = 'huffaz-v1';
 const todayStr = () => new Date().toISOString().slice(0, 10);
-const fresh = (): State => ({ name: '', levels: {}, points: 0, streak: 0, lastDay: '', mistakes: [],
+const fresh = (): State => ({ name: '', avatar: DEFAULT_AVATAR, levels: {}, points: 0, streak: 0, lastDay: '', mistakes: [],
   sound: true, profiles: [], badges: [], dailyGoal: 1, todayCount: 0, today: todayStr(),
   reminders: defaultReminders(),
   tasbih: { count: 0, target: 33, index: 0, todayTotal: 0, day: todayStr() } });
 const load = (): State => { try { const s = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) || '{}') };
   s.reminders = { ...defaultReminders(), ...(s.reminders || {}) };
-  s.tasbih = { ...fresh().tasbih, ...(s.tasbih || {}) }; return s; } catch { return fresh(); } };
+  s.tasbih = { ...fresh().tasbih, ...(s.tasbih || {}) };
+  if (!isAvatarId(s.avatar)) s.avatar = DEFAULT_AVATAR; return s; } catch { return fresh(); } };
 
 /** إظهار إشعار عبر السيرفس ووركر إن أمكن، وإلا إشعار المتصفح المباشر. */
 async function notify(title: string, body: string, tag: string): Promise<boolean> {
@@ -186,7 +189,7 @@ export default function App() {
       add('تسميع متقن 100%', tasmee>=100); add('سلسلة 3 أيام', streak>=3); add('ختم التحفة', done && id===SEQUENCE[SEQUENCE.length-1]);
       const profiles = [...prev.profiles];
       if (prev.name) { const p = profiles.find(p=>p.name===prev.name);
-        if (p) p.points = points; else profiles.push({name: prev.name, points}); }
+        if (p) { p.points = points; p.avatar = prev.avatar; } else profiles.push({name: prev.name, points, avatar: prev.avatar}); }
       return { ...prev, levels: { ...prev.levels, [id]: best }, points, streak, lastDay: t, badges, profiles,
         mistakes: [...new Set([...mistakes, ...prev.mistakes])].slice(0, 60),
         todayCount: prev.today === t ? prev.todayCount + (done && !old?.done ? 1 : 0) : (done ? 1 : 0), today: t };
@@ -201,7 +204,7 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <button className="gear" aria-label="الإعدادات" onClick={()=>setTab('me')}>⚙</button>
+        <button className="gear avatar-btn" aria-label="حسابي" onClick={()=>setTab('me')}>{avatarById(st.avatar).symbol}</button>
         <div className="title"><h1>حُفَّاظ المُتون</h1><p>احفظ المتون خطوة بخطوة</p></div>
         <div className="logo">📖</div>
       </header>
@@ -394,7 +397,7 @@ function Progress({st, setSt, openLevel, unlocked}: any) {
     <h2>🏆 لوحة التقدم — أعلى 10</h2>
     {!st.name && <p className="hint">اكتب اسمك في «حسابي» عشان تظهر نقاطك في اللوحة.</p>}
     {top.length===0 ? <p className="hint">لسه ما في نقاط مسجلة — أكمل أول مستوى وابدأ اللوحة بنفسك 🤍</p> :
-      <ol className="board">{top.map((p,i)=><li key={p.name}><span>{['🥇','🥈','🥉'][i]||`${i+1}.`} {p.name}</span><b>{p.points} نقطة</b></li>)}</ol>}
+      <ol className="board">{top.map((p,i)=><li key={p.name}><span>{['🥇','🥈','🥉'][i]||`${i+1}.`} {avatarById(p.avatar).symbol} {p.name}</span><b>{p.points} نقطة</b></li>)}</ol>}
     <p className="hint">واصل الحفظ والمراجعة عشان تتقدم في اللوحة 🏆</p>
 
     <h2>🔁 مراجعة مستحقة</h2>
@@ -416,10 +419,82 @@ function Progress({st, setSt, openLevel, unlocked}: any) {
 
 function Me({st, setSt}: any) {
   const [name, setName] = useState(st.name);
+  const [msg, setMsg] = useState('');
+  const [restoreText, setRestoreText] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const saveProfile = (patch: any) => {
+    const next = { ...st, ...patch };
+    if (next.name) {
+      const profiles = [...next.profiles];
+      const p = profiles.find((x: any) => x.name === next.name);
+      if (p) { p.points = next.points; p.avatar = next.avatar; }
+      else profiles.push({ name: next.name, points: next.points, avatar: next.avatar });
+      next.profiles = profiles;
+    }
+    setSt(next);
+  };
+  const downloadBackup = () => {
+    const blob = new Blob([backupFileText(st)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'huffaz-backup.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    setMsg('نزلت نسختك الاحتياطية 🤍 احفظ الملف في مكان آمن.');
+  };
+  const copyCode = async () => {
+    try { await navigator.clipboard.writeText(backupCode(st));
+      setMsg('اتنسخ رمز الاستعادة 🤍 الصقه واحفظه عندك، وبيهو ترجع تقدمك في أي جهاز.');
+    } catch { setRestoreText(backupCode(st));
+      setMsg('انسخ الرمز الظاهر تحت واحفظه عندك.'); }
+  };
+  const restore = (text: string) => {
+    const restored = parseBackup(text);
+    if (!restored) { setMsg('الرمز أو الملف ده ما صاح، تأكد وجرّب تاني.'); return; }
+    if (!confirm('استعادة النسخة الاحتياطية؟ حيحل تقدمها محل تقدمك الحالي.')) return;
+    const merged = { ...fresh(), ...restored } as State;
+    if (!isAvatarId(merged.avatar)) merged.avatar = DEFAULT_AVATAR;
+    merged.reminders = { ...defaultReminders(), ...(merged.reminders || {}) };
+    setSt(merged); setName(merged.name || '');
+    setMsg('رجع تقدمك بنجاح 🤍 أهلاً بعودتك!');
+  };
   return <section className="page">
     <h2>👤 حسابي</h2>
+    <div className="profile-card">
+      <span className="profile-avatar">{avatarById(st.avatar).symbol}</span>
+      <span className="grow"><b>{st.name || 'طالب العلم'}</b>
+      <small>⭐ {st.points} نقطة • 🔥 {st.streak} يوم</small></span>
+    </div>
     <label>اسمك (يظهر في لوحة التقدم)<input value={name} onChange={e=>setName(e.target.value)} placeholder="مثال: أمّ أوّاب"/></label>
-    <button className="primary" onClick={()=>setSt({...st, name: name.trim()})}>حفظ الاسم</button>
+    <button className="primary" onClick={()=>{ saveProfile({ name: name.trim() }); setMsg('اتحفظ اسمك 🤍'); }}>حفظ الاسم</button>
+
+    <h3 className="me-h">رمز ملفك الشخصي</h3>
+    {AVATAR_GROUPS.map(g => <div key={g.id} className="avatar-group">
+      <small>{g.label}</small>
+      <div className="avatar-row">{g.avatars.map(a =>
+        <button key={a.id} aria-label={`${g.label} — ${a.label}`}
+          className={'avatar-pick' + (st.avatar === a.id ? ' on' : '')}
+          onClick={()=>saveProfile({ avatar: a.id })}>{a.symbol}</button>)}</div>
+    </div>)}
+
+    <h3 className="me-h">💾 حفظ تقدمك واستعادته</h3>
+    <p className="hint">عشان تقدمك يفضل ثابت حتى لو حذفت التطبيق أو غيّرت تلفونك،
+      احفظ نسخة احتياطية: ملف تنزّله، أو رمز تنسخه وتحفظه عندك.
+      وبعد التثبيت من جديد استعدها من هنا فيرجع تقدمك كاملاً.</p>
+    <div className="tools">
+      <button onClick={downloadBackup}>⬇️ تنزيل نسخة احتياطية</button>
+      <button onClick={copyCode}>📋 نسخ رمز الاستعادة</button>
+    </div>
+    <label>استعادة من رمز
+      <textarea rows={3} value={restoreText} onChange={e=>setRestoreText(e.target.value)}
+        placeholder="الصق رمز الاستعادة هنا"/></label>
+    <div className="tools">
+      <button onClick={()=>restore(restoreText)}>استعادة الرمز</button>
+      <button onClick={()=>fileRef.current?.click()}>📁 استعادة من ملف</button>
+      <input ref={fileRef} type="file" accept=".json,application/json" hidden
+        onChange={async e=>{ const f = e.target.files?.[0]; if (f) restore(await f.text()); e.target.value=''; }}/>
+    </div>
+    {msg && <p className="hint" role="status">{msg}</p>}
+
     <label className="switch"><input type="checkbox" checked={st.sound}
       onChange={e=>setSt({...st, sound:e.target.checked})}/> المؤثرات الصوتية (بدون موسيقى)</label>
     <label>هدفك اليومي (مستويات)

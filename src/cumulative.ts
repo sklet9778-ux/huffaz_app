@@ -22,7 +22,7 @@ export const CHECKPOINTS: Checkpoint[] = BABS.map((b, i) => ({
   bab: b.name,
   upTo: b.to,
   afterLevel: Math.ceil(b.to / 2),
-  hasPron: b.name !== 'المقدمة' && b.name !== 'الخاتمة',
+  hasPron: b.name !== 'المقدمة', // الخاتمة: تراكمي أخير بنطق وحكم من كل الأحكام
 }));
 export const checkpointById = (id: number) => CHECKPOINTS.find(c => c.id === id);
 
@@ -101,23 +101,35 @@ const shuffleSeed = <T,>(arr: T[], seed: number): T[] => {
   return a;
 };
 
-/** اختبار النطق والحكم للباب: كلمات من اختبارات نطق مستويات الباب،
+/** اختبار النطق والحكم التراكمي: كلمات من كل الأحكام المتعلمة حتى نهاية هذا الباب
+ *  (لا الباب الحالي فقط)، موزعة على الأبواب السابقة كلها،
  *  كل كلمة مع حكمها وسبب نطقها وخيارات للسؤالين. */
 export function checkpointPron(cp: Checkpoint): PronTest | undefined {
   if (!cp.hasPron) return undefined;
-  const bab = BABS.find(b => b.name === cp.bab)!;
-  const seen = new Set<string>(); const words: PronWord[] = [];
-  for (let lv = 1; lv <= Math.ceil(ABYAT.length / 2); lv++) {
-    const from = (lv - 1) * 2 + 1, to = Math.min(lv * 2, ABYAT.length);
-    if (to < bab.from || from > bab.to) continue;
+  const byBab = new Map<string, PronWord[]>();
+  const seen = new Set<string>();
+  for (let lv = 1; lv <= cp.afterLevel; lv++) {
+    const babName = ABYAT[(lv - 1) * 2]?.bab ?? '';
+    if (babName === 'المقدمة' || babName === 'الخاتمة') continue;
     for (const w of PRON_TESTS[lv]?.words ?? []) {
       if (seen.has(w.text)) continue;
-      seen.add(w.text); words.push(w);
+      seen.add(w.text);
+      if (!byBab.has(babName)) byBab.set(babName, []);
+      byBab.get(babName)!.push(w);
     }
   }
-  const chosen = shuffleSeed(words, cp.id).slice(0, 10);
+  // توزيع بالتناوب على الأبواب عشان يشمل كل المحفوظ، لا آخر باب بس
+  const groups = [...byBab.values()].map((g, i) => shuffleSeed(g, cp.id + i));
+  const chosen: PronWord[] = [];
+  for (let round = 0; chosen.length < 10; round++) {
+    let added = false;
+    for (const g of groups) {
+      if (g[round] && chosen.length < 10) { chosen.push(g[round]); added = true; }
+    }
+    if (!added) break;
+  }
   return {
-    title: `نطق وحكم — باب ${cp.bab}`,
+    title: `نطق وحكم تراكمي — كل ما حفظته حتى باب ${cp.bab}`,
     words: chosen.map((w, i) => {
       const { hukm, why } = hukmWhy(w.tag);
       return { ...w, hukm, why,

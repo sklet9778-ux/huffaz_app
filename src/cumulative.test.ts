@@ -41,3 +41,28 @@ describe('المستويات التراكمية', () => {
     expect(hukmWhy('إقلاب عند الباء').hukm).toBe('الإقلاب');
   });
 });
+
+describe('التراكمي يشمل كل المحفوظ من البيت الأول', () => {
+  it('كل تراكمي تسميعه يبدأ من 1 وينتهي بنهاية بابه، والأخير التحفة كاملة', () => {
+    for (const cp of CHECKPOINTS) {
+      const ch = cumulativeChunks(cp.upTo);
+      expect(ch[0].from).toBe(1);
+      expect(ch[ch.length - 1].to).toBe(cp.upTo);
+    }
+    const last = CHECKPOINTS[CHECKPOINTS.length - 1];
+    expect(last.upTo).toBe(ABYAT.length); // 61
+  });
+  it('نطق التراكمي المتأخر من أحكام أبواب سابقة أيضاً لا بابه فقط', () => {
+    const last = CHECKPOINTS[CHECKPOINTS.length - 1];
+    const t = checkpointPron(last)!;
+    expect(t.words.length).toBe(10);
+    const hukms = new Set(t.words.map(w => w.hukm));
+    expect(hukms.size).toBeGreaterThanOrEqual(4); // أحكام من أبواب متعددة
+  });
+  it('اختبار التراكمي الأخير فيه أسئلة من المقدمة أيضاً', () => {
+    const qs = makeCumulativeQuiz(ABYAT.length, 7);
+    const fromIntro = qs.some(q => q.explain.includes('المقدمة')
+      || /البيت [1-5]:/.test(q.prompt));
+    expect(fromIntro).toBe(true);
+  });
+});
