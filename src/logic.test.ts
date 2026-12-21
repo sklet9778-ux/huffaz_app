@@ -40,3 +40,32 @@ describe('الاختبار', () => {
     expect(starsFor(69,100)).toBe(0); expect(starsFor(70,70)).toBe(1); expect(starsFor(100,100)).toBe(3);
   });
 });
+
+import { PRON_TESTS, checkPron, pronWordCount } from './pron';
+describe('اختبار النطق', () => {
+  it('كل مستوى حكم له 5-10 كلمات موثقة بالمرجع', () => {
+    const ids = Object.keys(PRON_TESTS).map(Number);
+    expect(ids.length).toBe(26);
+    for (const id of ids) {
+      const t = PRON_TESTS[id];
+      expect(t.words.length).toBeGreaterThanOrEqual(5);
+      expect(t.words.length).toBeLessThanOrEqual(10);
+      for (const w of t.words) { expect(w.ref.length).toBeGreaterThan(2); expect(w.tag.length).toBeGreaterThan(2); }
+    }
+    expect(pronWordCount()).toBeGreaterThanOrEqual(130);
+  });
+  it('المقدمة والخاتمة بلا اختبار نطق', () => {
+    for (const id of [1,2,3,30,31]) expect(PRON_TESTS[id]).toBeUndefined();
+  });
+  it('checkPron يقبل الصحيح ويرفض الغلط', () => {
+    const izhar = PRON_TESTS[4].words[0];
+    expect(checkPron(izhar, 'من هاد')).toBe(true);
+    expect(checkPron(izhar, 'من بعد')).toBe(false);
+    const lam = PRON_TESTS[13].words[0];
+    expect(checkPron(lam, 'القمر')).toBe(true);
+    expect(checkPron(lam, 'قمر')).toBe(true);
+    const alm = PRON_TESTS[28].words[0];
+    expect(checkPron(alm, 'الف لام ميم')).toBe(true);
+    expect(checkPron(alm, 'الم')).toBe(false);
+  });
+});
