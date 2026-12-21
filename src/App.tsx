@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ABYAT, COMING, LEVELS, SOURCE } from './data';
 import { gradeTasmee, levelPoints, makeQuiz, norm, PASS, tasmeeComplete, starsFor, type Q } from './logic';
-import { isNative, nativeAskPerm, nativeNotify, nativePermState, scheduleNativeReminders, voskStart } from './native';
+import { exactAlarmGranted, isNative, nativeAskPerm, nativeNotify, nativePermState, openExactAlarmSettings, scheduleNativeReminders, voskStart } from './native';
 import { PRON_TESTS, checkPron } from './pron';
 import { ADHKAR, CAT_LABELS, INTERVAL_PRESETS, adhkarDue, adhkarPool, clampInterval,
   dailyDue, dayStr, defaultReminders, nextDailyAt, nextDhikr,
@@ -285,6 +285,8 @@ function ReminderSettingsUI({st, setSt}: any) {
   const [perm, setPerm] = useState<string>(
     'Notification' in window ? Notification.permission : 'unsupported');
   useEffect(() => { nativePermState().then(p => { if (p) setPerm(p); }); }, []);
+  const [exactOk, setExactOk] = useState<boolean | null>(null);
+  useEffect(() => { exactAlarmGranted().then(setExactOk); }, []);
   const [custom, setCustom] = useState('');
   const askPerm = async () => {
     if (isNative()) { const p = await nativeAskPerm(); if (p) setPerm(p); return; }
@@ -309,6 +311,12 @@ function ReminderSettingsUI({st, setSt}: any) {
       {perm !== 'granted' && perm !== 'unsupported' &&
         <button className="primary" onClick={askPerm}>فعّل إشعارات التلفون</button>}
       {perm === 'granted' && <button className="ghost" onClick={test}>جرّب إشعاراً هسي</button>}
+      {isNative() && exactOk === false && <>
+        <p className="hint warn">المنبهات الدقيقة غير مسموحة بعد، فقد تتأخر التذكيرات عن موعدها المحدد.</p>
+        <button className="primary" onClick={openExactAlarmSettings}>اسمح بالمنبهات الدقيقة</button></>}
+      {isNative()
+        ? <p className="hint">📿 وكل مرة تفتح تلفونك حيجيك إشعار بذكر وارد عن النبي ﷺ بالتناوب — دي مدمجة في التطبيق نفسه. عشان أندرويد يسمح بيها في إشعار صامت دائم صغير من التطبيق، ده شرط النظام.</p>
+        : <p className="hint">📿 إشعار الذكر عند كل فتح للتلفون موجود في نسخة الـAPK، لأنو المتصفح ما بيقدر يعرف متى فتحت تلفونك.</p>}
 
       <h3>📖 التذكير اليومي بالحفظ</h3>
       <label className="switch"><input type="checkbox" checked={r.dailyEnabled}

@@ -10,3 +10,5 @@ export async function nativeNotify(_title: string, _body: string): Promise<boole
 export async function nativePermState(): Promise<string | null> { return null; }
 export async function nativeAskPerm(): Promise<string | null> { return null; }
 export async function scheduleNativeReminders(_r: ReminderSettings, _currentLevel: number) { /* ويب: لا جدولة أصلية */ }
+export async function exactAlarmGranted(): Promise<boolean | null> { return null; }
+export async function openExactAlarmSettings() { /* ويب: لا منبهات دقيقة */ }
