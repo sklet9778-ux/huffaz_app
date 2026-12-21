@@ -1,7 +1,7 @@
 /* سيرفس ووركر «حُفَّاظ المُتون» — يعمل دون اتصال بعد أول زيارة.
    قاعدة مهمة: قائمة التخزين المسبق تحتوي فقط ملفات ثابتة موجودة فعلًا في dist
    (لا خطوط ولا أيقونات بأسماء متغيرة). ملفات JS/CSS ذات البصمة تُخزَّن وقت التشغيل. */
-const VERSION = 'huffaz-v10';
+const VERSION = 'huffaz-v11';
 const STATIC_CACHE = `${VERSION}-static`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 
@@ -12,7 +12,7 @@ const PRECACHE = [
   './manifest.webmanifest',
   './icons/icon.svg',
   './assets/index-BSDJuGaT.css',
-  './assets/index-BZ1hSAQM.js',
+  './assets/index-C-bcqe8U.js',
   './audio/bayt-01.txt',
   './audio/bayt-02.txt',
   './audio/bayt-03.txt',
