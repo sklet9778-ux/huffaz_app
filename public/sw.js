@@ -1,7 +1,7 @@
 /* سيرفس ووركر «حُفَّاظ المُتون» — يعمل دون اتصال بعد أول زيارة.
    قاعدة مهمة: قائمة التخزين المسبق تحتوي فقط ملفات ثابتة موجودة فعلًا في dist
    (لا خطوط ولا أيقونات بأسماء متغيرة). ملفات JS/CSS ذات البصمة تُخزَّن وقت التشغيل. */
-const VERSION = 'huffaz-v9';
+const VERSION = 'huffaz-v10';
 const STATIC_CACHE = `${VERSION}-static`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 
@@ -47,6 +47,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/version.json')) return; // ملف الإصدار دائماً من الشبكة
 
   // التنقّل: الشبكة أولًا، وعند انقطاعها نرجع لنسخة index.html المخزنة
   if (request.mode === 'navigate') {

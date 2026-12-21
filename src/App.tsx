@@ -3,6 +3,7 @@ import { ABYAT, COMING, LEVELS, SOURCE } from './data';
 import { gradeTasmee, levelPoints, makeQuiz, norm, PASS, tasmeeComplete, starsFor, type Q } from './logic';
 import { exactAlarmGranted, isNative, nativeAskPerm, nativeNotify, nativePermState, openExactAlarmSettings, scheduleNativeReminders, voskStart } from './native';
 import { PRON_TESTS, checkPron } from './pron';
+import { checkForUpdate, dismissUpdate, type UpdateInfo } from './update';
 import { ADHKAR, CAT_LABELS, INTERVAL_PRESETS, adhkarDue, adhkarPool, clampInterval,
   dailyDue, dayStr, defaultReminders, nextDailyAt, nextDhikr,
   type DhikrCat, type ReminderSettings } from './reminders';
@@ -99,6 +100,9 @@ export default function App() {
   const current = LEVELS.find(l => !st.levels[l.id]?.done)?.id ?? LEVELS.length;
   const unlocked = (id: number) => id === 1 || !!st.levels[id-1]?.done;
   const [banner, setBanner] = useState<{title:string; body:string} | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  // تنبيه التحديث (APK فقط): فحص يومي هادئ عند الفتح إن توفر إنترنت
+  useEffect(() => { if (isNative()) checkForUpdate().then(setUpdateInfo).catch(() => {}); }, []);
   const stRef = useRef(st); stRef.current = st;
 
   // جدولة التذكيرات: فحص دوري أثناء فتح التطبيق (ولو في الخلفية كتبويب)،
@@ -202,6 +206,14 @@ export default function App() {
       {banner && <div className="banner" role="status">
         <button className="banner-x" aria-label="إغلاق" onClick={()=>setBanner(null)}>✕</button>
         <b>{banner.title}</b><p>{banner.body}</p></div>}
+
+      {updateInfo && <div className="banner" role="status">
+        <button className="banner-x" aria-label="إغلاق تنبيه التحديث"
+          onClick={()=>{ dismissUpdate(updateInfo.versionCode); setUpdateInfo(null); }}>✕</button>
+        <b>⬆️ يتوفر تحديث جديد — إصدار {updateInfo.versionName}</b>
+        <p>{updateInfo.notes || 'نزّل الإصدار الجديد وثبّته فوق الحالي، وتقدّمك محفوظ.'}</p>
+        <p className="update-actions"><a className="primary update-btn" href={updateInfo.downloadUrl}
+          target="_blank" rel="noreferrer">تنزيل التحديث</a></p></div>}
 
       {tab === 'home' && <>
         <section className="hero">
