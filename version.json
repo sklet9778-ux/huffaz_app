@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "1.4",
+  "versionCode": 6,
+  "versionName": "1.4.1",
   "downloadUrl": "https://drive.usercontent.google.com/download?id=18tFWnZycVRpfVduEDNnFvvr4V8wfmY9r&export=download&confirm=t",
-  "notes": "مستوى تراكمي بعد كل باب: تسميع واختبار في المحفوظ كاملاً، واختبار نطق وحكم وسبب."
+  "notes": "إصلاح تثبيت: النسخة السابقة كانت ترفض التثبيت على بعض الهواتف."
 }
