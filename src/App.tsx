@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ABYAT, COMING, LEVELS, SOURCE } from './data';
 import { gradeTasmee, levelPoints, makeQuiz, PASS, starsFor, type Q } from './logic';
+import { ADHKAR, CAT_LABELS, INTERVAL_PRESETS, adhkarDue, adhkarPool, clampInterval,
+  dailyDue, dayStr, defaultReminders, nextDailyAt, nextDhikr,
+  type DhikrCat, type ReminderSettings } from './reminders';
 
 interface LevelState { tasmee: number; quiz: number; done: boolean; lastReview?: string }
 interface Profile { name: string; points: number }
@@ -8,12 +11,35 @@ interface State {
   name: string; levels: Record<number, LevelState>; points: number;
   streak: number; lastDay: string; mistakes: string[]; sound: boolean;
   profiles: Profile[]; badges: string[]; dailyGoal: number; todayCount: number; today: string;
+  reminders: ReminderSettings;
+  tasbih: { count: number; target: number; index: number; todayTotal: number; day: string };
 }
 const KEY = 'huffaz-v1';
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const fresh = (): State => ({ name: '', levels: {}, points: 0, streak: 0, lastDay: '', mistakes: [],
-  sound: true, profiles: [], badges: [], dailyGoal: 1, todayCount: 0, today: todayStr() });
-const load = (): State => { try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return fresh(); } };
+  sound: true, profiles: [], badges: [], dailyGoal: 1, todayCount: 0, today: todayStr(),
+  reminders: defaultReminders(),
+  tasbih: { count: 0, target: 33, index: 0, todayTotal: 0, day: todayStr() } });
+const load = (): State => { try { const s = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+  s.reminders = { ...defaultReminders(), ...(s.reminders || {}) };
+  s.tasbih = { ...fresh().tasbih, ...(s.tasbih || {}) }; return s; } catch { return fresh(); } };
+
+/** إظهار إشعار عبر السيرفس ووركر إن أمكن، وإلا إشعار المتصفح المباشر. */
+async function notify(title: string, body: string, tag: string): Promise<boolean> {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) { await reg.showNotification(title, { body, tag, icon: 'icons/icon.svg',
+      badge: 'icons/icon.svg', dir: 'rtl', lang: 'ar' } as NotificationOptions); return true; }
+  } catch { /* نجرّب المباشر */ }
+  try { new Notification(title, { body, tag, dir: 'rtl', lang: 'ar' }); return true; } catch { return false; }
+}
+/** حفظ إعدادات التذكير في كاش يقرأه السيرفس ووركر عند Periodic Background Sync. */
+async function cacheReminderSettings(r: ReminderSettings, extra: object) {
+  try { const c = await caches.open('huffaz-reminders');
+    await c.put('reminder-settings.json', new Response(JSON.stringify({ ...r, ...extra }),
+      { headers: { 'Content-Type': 'application/json' } })); } catch { /* */ }
+}
 
 let AC: AudioContext | null = null;
 function beep(kind: 'tap'|'good'|'bad'|'win', on: boolean) {
@@ -41,6 +67,67 @@ export default function App() {
   const pct = Math.round(doneCount / LEVELS.length * 100);
   const current = LEVELS.find(l => !st.levels[l.id]?.done)?.id ?? LEVELS.length;
   const unlocked = (id: number) => id === 1 || !!st.levels[id-1]?.done;
+  const [banner, setBanner] = useState<{title:string; body:string} | null>(null);
+  const stRef = useRef(st); stRef.current = st;
+
+  // جدولة التذكيرات: فحص دوري أثناء فتح التطبيق (ولو في الخلفية كتبويب)،
+  // ومزامنة الإعدادات للسيرفس ووركر + محاولة Periodic Background Sync وNotification Triggers إن توفرت فعلياً.
+  useEffect(() => {
+    const check = async () => {
+      const s = stRef.current, r = s.reminders, now = new Date();
+      if (dailyDue(r, now)) {
+        const cur = LEVELS.find(l => !s.levels[l.id]?.done)?.id ?? LEVELS.length;
+        const title = '📖 حُفَّاظ المُتون — وقت الحفظ';
+        const body = `واصل من المستوى ${cur} في تحفة الأطفال${s.streak ? `، سلسلتك ${s.streak} يوم 🔥 لا تقطعها` : ''}. بيتان فقط اليوم!`;
+        const sent = await notify(title, body, 'huffaz-daily');
+        if (!sent && document.visibilityState === 'visible') setBanner({ title, body });
+        setSt(prev => ({ ...prev, reminders: { ...prev.reminders, lastDailyFired: dayStr(now) } }));
+      }
+      if (adhkarDue(r, now)) {
+        const d = nextDhikr(r);
+        const title = `📿 ${CAT_LABELS[d.cat]}`;
+        const body = `${d.text}\n${d.virtue} (${d.source})`;
+        const sent = await notify(title, body, 'huffaz-dhikr');
+        if (!sent && document.visibilityState === 'visible') setBanner({ title, body });
+        setSt(prev => ({ ...prev, reminders: { ...prev.reminders,
+          lastAdhkarAt: now.getTime(), adhkarIndex: prev.reminders.adhkarIndex + 1 } }));
+      }
+    };
+    check();
+    const t = setInterval(check, 20_000);
+    const onVis = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
+  }, []);
+
+  useEffect(() => {
+    const r = st.reminders;
+    const cur = LEVELS.find(l => !st.levels[l.id]?.done)?.id ?? LEVELS.length;
+    cacheReminderSettings(r, { currentLevel: cur, streak: st.streak,
+      pool: adhkarPool(r).map(d => ({ text: d.text, cat: CAT_LABELS[d.cat], source: d.source, virtue: d.virtue })) });
+    (async () => {
+      try {
+        const reg: any = await navigator.serviceWorker?.getRegistration();
+        if (!reg) return;
+        // Periodic Background Sync: غير متاحة في كل المتصفحات وتحتاج تثبيت التطبيق وإذناً
+        if ((r.dailyEnabled || r.adhkarEnabled) && 'periodicSync' in reg &&
+            'Notification' in window && Notification.permission === 'granted') {
+          const status = await (navigator as any).permissions?.query({ name: 'periodic-background-sync' }).catch(() => null);
+          if (!status || status.state === 'granted')
+            await reg.periodicSync.register('huffaz-reminders', { minInterval: 15*60_000 }).catch(() => {});
+        }
+        // Notification Triggers (TimestampTrigger): تجريبية، نستخدمها فقط إن وُجدت فعلاً
+        const TT = (window as any).TimestampTrigger;
+        if (TT && r.dailyEnabled && 'Notification' in window && Notification.permission === 'granted') {
+          await reg.showNotification('📖 حُفَّاظ المُتون — وقت الحفظ', {
+            body: `واصل من المستوى ${cur} في تحفة الأطفال. بيتان فقط اليوم!`,
+            tag: 'huffaz-daily-scheduled', dir: 'rtl', lang: 'ar', icon: 'icons/icon.svg',
+            showTrigger: new TT(nextDailyAt(r, new Date()).getTime()),
+          } as any).catch(() => {});
+        }
+      } catch { /* التذكير داخل التطبيق يبقى الأساس */ }
+    })();
+  }, [st.reminders, st.levels, st.streak]);
 
   const saveResult = (id: number, tasmee: number, quiz: number, mistakes: string[]) => {
     setSt(prev => {
@@ -76,6 +163,10 @@ export default function App() {
         <div className="logo">📖</div>
       </header>
 
+      {banner && <div className="banner" role="status">
+        <button className="banner-x" aria-label="إغلاق" onClick={()=>setBanner(null)}>✕</button>
+        <b>{banner.title}</b><p>{banner.body}</p></div>}
+
       {tab === 'home' && <>
         <section className="hero">
           <div className="ring" style={{'--p': pct} as any}><b>{pct}%</b><span>أنجزت</span></div>
@@ -86,6 +177,8 @@ export default function App() {
           </div>
           <div className="bar"><i style={{width: pct+'%'}}/></div>
         </section>
+
+        <TasbihCard st={st} setSt={setSt} goSettings={()=>setTab('me')} />
 
         <div className="rowhead"><h3>متن تحفة الأطفال</h3><span>{LEVELS.length} مستوى • كل مستوى بيتان</span></div>
         {LEVELS.map(l => {
@@ -118,6 +211,112 @@ export default function App() {
       </nav>
     </div>
   );
+}
+
+function TasbihCard({st, setSt, goSettings}: any) {
+  const pool = adhkarPool(st.reminders);
+  const d = pool[((st.tasbih.index % pool.length) + pool.length) % pool.length];
+  const todayTotal = st.tasbih.day === todayStr() ? st.tasbih.todayTotal : 0;
+  const tap = () => { beep(st.tasbih.count + 1 >= st.tasbih.target ? 'win' : 'tap', st.sound);
+    setSt({ ...st, tasbih: { ...st.tasbih, count: st.tasbih.count + 1,
+      todayTotal: todayTotal + 1, day: todayStr() } }); };
+  return <section className="tasbih">
+    <div className="rowhead" style={{margin:'0 0 6px'}}><h3>📿 سبحة الأذكار</h3>
+      <span>اليوم: {todayTotal} ذكراً</span></div>
+    <p className="dhikr">{d.text}</p>
+    <p className="hint" style={{textAlign:'center'}}>{d.virtue} <br/>({d.source})</p>
+    <button className="tasbih-btn" onClick={tap} aria-label="عدّ الذكر">
+      <b>{st.tasbih.count}</b><span>من {st.tasbih.target} — اضغط للعدّ</span></button>
+    <div className="tools" style={{justifyContent:'center'}}>
+      {[33,100].map(n=><button key={n} className={st.tasbih.target===n?'on':''}
+        onClick={()=>setSt({...st, tasbih:{...st.tasbih, target:n, count:0}})}>هدف {n}</button>)}
+      <button onClick={()=>setSt({...st, tasbih:{...st.tasbih, count:0}})}>تصفير</button>
+      <button onClick={()=>setSt({...st, tasbih:{...st.tasbih, count:0, index:st.tasbih.index+1}})}>ذكر آخر ↻</button>
+    </div>
+    {!st.reminders.adhkarEnabled && !st.reminders.dailyEnabled &&
+      <p className="hint" style={{textAlign:'center'}}>داير التطبيق يذكّرك بالحفظ والأذكار كل فترة؟
+        <button className="linklike" onClick={goSettings}> فعّل التذكيرات من حسابي 🔔</button></p>}
+  </section>;
+}
+
+function ReminderSettingsUI({st, setSt}: any) {
+  const r: ReminderSettings = st.reminders;
+  const set = (patch: Partial<ReminderSettings>) =>
+    setSt({ ...st, reminders: { ...r, ...patch } });
+  const [perm, setPerm] = useState<string>(
+    'Notification' in window ? Notification.permission : 'unsupported');
+  const [custom, setCustom] = useState('');
+  const askPerm = async () => {
+    if (!('Notification' in window)) { setPerm('unsupported'); return; }
+    try { setPerm(await Notification.requestPermission()); } catch { setPerm(Notification.permission); }
+  };
+  const test = async () => {
+    const d = nextDhikr(r);
+    const ok = await notify(`📿 ${CAT_LABELS[d.cat]} — تجربة`,
+      `${d.text}\n${d.virtue} (${d.source})`, 'huffaz-test');
+    if (!ok) alert('الإشعارات غير مفعّلة بعد — اضغط «فعّل إشعارات التلفون» واسمح بها.');
+  };
+  const toggleCat = (c: DhikrCat) => set({ categories: r.categories.includes(c)
+    ? r.categories.filter(x => x !== c) : [...r.categories, c] });
+  return <>
+    <h2>🔔 التذكيرات</h2>
+    <div className="rembox">
+      <p className="hint">إشعارات التلفون: {perm==='granted' ? 'مفعّلة ✓'
+        : perm==='denied' ? 'محظورة من إعدادات المتصفح — فعّلها من إعدادات موقع التطبيق في Chrome'
+        : perm==='unsupported' ? 'غير مدعومة في هذا المتصفح'
+        : 'لسه ما اتفعّلت'}</p>
+      {perm !== 'granted' && perm !== 'unsupported' &&
+        <button className="primary" onClick={askPerm}>فعّل إشعارات التلفون</button>}
+      {perm === 'granted' && <button className="ghost" onClick={test}>جرّب إشعاراً هسي</button>}
+
+      <h3>📖 التذكير اليومي بالحفظ</h3>
+      <label className="switch"><input type="checkbox" checked={r.dailyEnabled}
+        onChange={e=>set({dailyEnabled:e.target.checked, lastDailyFired:''})}/>
+        ذكّرني كل يوم أكمّل حفظي ومراجعتي</label>
+      {r.dailyEnabled && <label>وقت التذكير
+        <input type="time" value={r.dailyTime}
+          onChange={e=>set({dailyTime:e.target.value, lastDailyFired:''})}/></label>}
+
+      <h3>📿 تذكيرات الأذكار</h3>
+      <label className="switch"><input type="checkbox" checked={r.adhkarEnabled}
+        onChange={e=>set({adhkarEnabled:e.target.checked, lastAdhkarAt:Date.now()})}/>
+        ذكّرني بذكر وارد عن النبي ﷺ كل فترة</label>
+      {r.adhkarEnabled && <>
+        <p className="hint">التذكير يظهر كل كم؟</p>
+        <div className="tools">
+          {INTERVAL_PRESETS.map(n=><button key={n} className={r.intervalMin===n?'on':''}
+            onClick={()=>set({intervalMin:n, lastAdhkarAt:Date.now()})}>
+            {n<60 ? `كل ${n} دقيقة` : n===60 ? 'كل ساعة' : `كل ${n/60} ساعتين`}</button>)}
+        </div>
+        <label>أو مدة من عندك (بالدقائق، من 5 إلى 1440)
+          <span className="inline"><input type="number" min={5} max={1440} value={custom}
+            onChange={e=>setCustom(e.target.value)} placeholder="مثال: 45"/>
+          <button className="ghost" onClick={()=>{ if(custom) set({intervalMin:clampInterval(+custom), lastAdhkarAt:Date.now()}); }}>
+            طبّق</button></span></label>
+        <p className="hint">المدة الحالية: كل {r.intervalMin} دقيقة، والأذكار تتناوب من الأنواع المختارة:</p>
+        <div className="tools">
+          {(Object.keys(CAT_LABELS) as DhikrCat[]).map(c=>
+            <button key={c} className={r.categories.includes(c)?'on':''} onClick={()=>toggleCat(c)}>
+              {r.categories.includes(c)?'✓ ':''}{CAT_LABELS[c]}</button>)}
+        </div>
+        {r.categories.length===0 && <p className="hint warn">اختار نوعاً واحداً على الأقل عشان تصلك الأذكار.</p>}
+        <p className="hint">{ADHKAR.filter(d=>r.categories.includes(d.cat)).length} ذكراً موثقاً بمصدره في اختياراتك، يظهر المصدر مع كل تذكير.</p>
+      </>}
+
+      <h3>🌙 ساعات الهدوء</h3>
+      <label className="switch"><input type="checkbox" checked={r.quietEnabled}
+        onChange={e=>set({quietEnabled:e.target.checked})}/>
+        لا تذكيرات في وقت النوم</label>
+      {r.quietEnabled && <div className="inline">
+        <label>من<input type="time" value={r.quietFrom} onChange={e=>set({quietFrom:e.target.value})}/></label>
+        <label>إلى<input type="time" value={r.quietTo} onChange={e=>set({quietTo:e.target.value})}/></label>
+      </div>}
+
+      <p className="hint warn">بصراحة: إشعارات تطبيقات الويب في أندرويد تصل أكيداً والتطبيق مفتوح أو في الخلفية،
+        وقد تتأخر أو ما تصل لو التطبيق مقفول تماماً لمدة طويلة — ده قيد من المتصفح ما من التطبيق.
+        فتح التطبيق يعيد جدولة التذكيرات، وتثبيته على الشاشة الرئيسية يساعد وصولها.</p>
+    </div>
+  </>;
 }
 
 function Progress({st, setSt, openLevel, unlocked}: any) {
@@ -159,6 +358,7 @@ function Me({st, setSt}: any) {
     <label>هدفك اليومي (مستويات)
       <select value={st.dailyGoal} onChange={e=>setSt({...st, dailyGoal:+e.target.value})}>
         {[1,2,3].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+    <ReminderSettingsUI st={st} setSt={setSt} />
     <p className="hint">تقدمك محفوظ في تلفونك ويعمل دون إنترنت بعد التثبيت. التسميع الصوتي يستخدم خدمة التعرف على الكلام في متصفحك (Chrome) وقد يرسل الصوت لخدمة المتصفح للمعالجة؛ لو ما داير، استخدم وضع الكتابة من الذاكرة.</p>
     <button className="ghost danger" onClick={()=>{ if(confirm('مسح كل التقدم؟')) { localStorage.removeItem(KEY); location.reload(); }}}>تصفير التقدم</button>
     <p className="src">{SOURCE}</p>

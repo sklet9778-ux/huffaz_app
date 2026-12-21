@@ -46,3 +46,13 @@ label{display:block;margin:14px 0;font-weight:600}.switch input{width:auto;margi
 .mistakes span.won{background:#fef9c3;border-color:#fde68a}
 .center{text-align:center}.bigscore{font-size:26px;line-height:1.9;font-weight:800;color:#2e1065}
 .danger{color:#dc2626;border-color:#fecaca}
+.banner{position:relative;background:linear-gradient(135deg,#ede9fe,#fce7f3);border:1px solid #ddd6fe;border-radius:18px;padding:14px 18px;margin:14px 0;white-space:pre-line;line-height:1.9}
+.banner p{margin:4px 0}.banner-x{position:absolute;inset-inline-end:10px;top:10px;border:0;background:none;color:#7c3aed;font-size:16px;cursor:pointer}
+.tasbih{background:#fff;border:1px solid #eee9f8;border-radius:24px;padding:18px;margin:18px 0}
+.dhikr{font-size:24px;line-height:2;text-align:center;font-weight:800;color:#2e1065;margin:8px 0}
+.tasbih-btn{display:grid;place-content:center;gap:2px;width:168px;height:168px;margin:12px auto;border-radius:50%;border:0;cursor:pointer;color:#fff;background:linear-gradient(135deg,#7c3aed,#ec4899);box-shadow:0 10px 26px #7c3aed44;font:inherit}
+.tasbih-btn:active{transform:scale(.97)}.tasbih-btn b{font-size:48px;line-height:1}.tasbih-btn span{font-size:14px;opacity:.92}
+.linklike{border:0;background:none;color:#6d28d9;font:inherit;font-weight:700;cursor:pointer;padding:0}
+.rembox{background:#fff;border:1px solid #eee9f8;border-radius:20px;padding:16px;margin:12px 0}
+.rembox h3{color:#2e1065;margin:18px 0 6px}.rembox h3:first-of-type{margin-top:10px}
+.inline{display:flex;gap:10px;align-items:end}.inline label{flex:1}.inline input{flex:1}

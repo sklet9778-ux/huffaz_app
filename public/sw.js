@@ -1,7 +1,7 @@
 /* سيرفس ووركر «حُفَّاظ المُتون» — يعمل دون اتصال بعد أول زيارة.
    قاعدة مهمة: قائمة التخزين المسبق تحتوي فقط ملفات ثابتة موجودة فعلًا في dist
    (لا خطوط ولا أيقونات بأسماء متغيرة). ملفات JS/CSS ذات البصمة تُخزَّن وقت التشغيل. */
-const VERSION = 'huffaz-v2';
+const VERSION = 'huffaz-v3';
 const STATIC_CACHE = `${VERSION}-static`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 
@@ -30,7 +30,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== STATIC_CACHE && key !== RUNTIME_CACHE)
+            .filter((key) => key !== STATIC_CACHE && key !== RUNTIME_CACHE && key !== 'huffaz-reminders')
             .map((key) => caches.delete(key)),
         ),
       )
@@ -83,3 +83,63 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+
+// ── التذكيرات ──────────────────────────────────────────────────────────────
+// النقر على الإشعار يفتح التطبيق أو يركّز عليه إن كان مفتوحاً.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ('focus' in client) return client.focus();
+      }
+      return self.clients.openWindow('./');
+    }),
+  );
+});
+
+// Periodic Background Sync (إن دعمها المتصفح وثُبّت التطبيق): نفحص الإعدادات
+// التي حفظتها الصفحة في الكاش، ونرسل المستحق فقط. المتصفح يقرر التوقيت الفعلي.
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag !== 'huffaz-reminders') return;
+  event.waitUntil((async () => {
+    try {
+      const cache = await caches.open('huffaz-reminders');
+      const res = await cache.match('reminder-settings.json');
+      if (!res) return;
+      const r = await res.json();
+      const now = new Date();
+      const mins = (s) => { const [h, m] = String(s || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+      const t = now.getHours() * 60 + now.getMinutes();
+      const quiet = r.quietEnabled && (() => {
+        const from = mins(r.quietFrom), to = mins(r.quietTo);
+        if (from === to) return false;
+        return from < to ? (t >= from && t < to) : (t >= from || t < to);
+      })();
+      if (quiet) return;
+      const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      let changed = false;
+      if (r.dailyEnabled && r.lastDailyFired !== day && t >= mins(r.dailyTime)) {
+        await self.registration.showNotification('📖 حُفَّاظ المُتون — وقت الحفظ', {
+          body: `واصل من المستوى ${r.currentLevel || 1} في تحفة الأطفال${r.streak ? `، سلسلتك ${r.streak} يوم 🔥 لا تقطعها` : ''}. بيتان فقط اليوم!`,
+          tag: 'huffaz-daily', dir: 'rtl', lang: 'ar', icon: 'icons/icon.svg', badge: 'icons/icon.svg',
+        });
+        r.lastDailyFired = day; changed = true;
+      }
+      const pool = Array.isArray(r.pool) ? r.pool : [];
+      const interval = Math.min(1440, Math.max(5, r.intervalMin || 60)) * 60000;
+      if (r.adhkarEnabled && pool.length && (!r.lastAdhkarAt || now.getTime() - r.lastAdhkarAt >= interval)) {
+        const d = pool[((r.adhkarIndex || 0) % pool.length + pool.length) % pool.length];
+        await self.registration.showNotification(`📿 ${d.cat}`, {
+          body: `${d.text}\n${d.virtue} (${d.source})`,
+          tag: 'huffaz-dhikr', dir: 'rtl', lang: 'ar', icon: 'icons/icon.svg', badge: 'icons/icon.svg',
+        });
+        r.lastAdhkarAt = now.getTime(); r.adhkarIndex = (r.adhkarIndex || 0) + 1; changed = true;
+      }
+      if (changed) {
+        await cache.put('reminder-settings.json', new Response(JSON.stringify(r),
+          { headers: { 'Content-Type': 'application/json' } }));
+      }
+    } catch { /* لا تذكير هذه المرة */ }
+  })());
+});
