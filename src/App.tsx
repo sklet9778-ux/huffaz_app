@@ -581,8 +581,12 @@ function Tasmee({expected, onGrade, next, sound}: any) {
       <h3>نتيجتك: {grade.score}% {grade.score>=PASS?'✓ ناجح':'— تحتاج 70%'}</h3>
       <p className="diff">{grade.expectedWords.map((w:string,i:number)=>
         <span key={i} className={grade.hit[i]?'ok':'miss'}>{w} </span>)}</p>
-      <p className="hint">الكلمات الحمراء فاتتك أو اختلفت. {grade.score>=PASS?'تقدر تكمل للاختبار.':'راجعها وسمّع تاني، أو أكمل ورجع للمستوى لاحقاً.'}</p>
-      <button className="primary big" onClick={next}>📝 إلى الاختبار الخليط</button>
+      <p className="hint">الكلمات الحمراء فاتتك أو اختلفت. {grade.score>=PASS?'تقدر تكمل للاختبار.':'الاختبار مقفول لحد ما تجيب 70% في التسميع — راجع الكلمات الحمراء وسمّع تاني.'}</p>
+      {grade.score>=PASS
+        ? <button className="primary big" onClick={next}>📝 إلى الاختبار الخليط</button>
+        : <><button className="primary big" disabled>🔒 الاختبار مقفول — لازم 70% في التسميع</button>
+            <button className="ghost" onClick={()=>{setGrade(null); setSaid(''); setClipUrl(null);
+              setRevealed(false); setMissed(new Set()); autoRef.current=false;}}>🎙️ سمّع تاني</button></>}
     </div>}
   </section>;
 }
