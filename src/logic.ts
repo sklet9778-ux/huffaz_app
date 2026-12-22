@@ -6,17 +6,45 @@ export const norm = (s: string) => s
   .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/[^\u0621-\u064A\s]/g, ' ')
   .replace(/\s+/g, ' ').trim();
 export const words = (s: string) => norm(s).split(' ').filter(Boolean);
-/** مقارنة تسميع: LCS على الكلمات المُطبّعة */
+/** تطبيع صوتي: حروف متقاربة المخرج قد يخلط بينها التعرّف الصوتي. */
+const PHON: Record<string,string> = {'ث':'س','ذ':'ز','ظ':'ز','ط':'ت','ص':'س','ض':'د','ق':'ك','ح':'ه','ع':'ا','غ':'خ','ة':'ه','ى':'ي'};
+export const phon = (s: string) => norm(s).split('').map(c => PHON[c] || c).join('');
+/** محاذاة حروف بين المتوقع والمسموع: تعالج دمج الكلمات وفصلها خطأً
+ *  (آخر حروف كلمة تُنسب للكلمة التالية) وتعيد لكل كلمة متوقعة نصيبها من المسموع. */
+export function alignSaid(expected: string, said: string): { slots: string[]; hit: boolean[] } {
+  const eWords = words(expected);
+  const e = phon(expected).replace(/\s+/g, '');
+  const a = phon(said).replace(/\s+/g, '');
+  const aRaw = norm(said).replace(/\s+/g, '');
+  // محاذاة Needleman على الحروف
+  const n = e.length, m = a.length;
+  const dp: number[][] = Array.from({length: n+1}, () => Array(m+1).fill(0));
+  for (let i = 1; i <= n; i++) dp[i][0] = -i;
+  for (let j = 1; j <= m; j++) dp[0][j] = -j;
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++)
+    dp[i][j] = Math.max(dp[i-1][j-1] + (e[i-1] === a[j-1] ? 2 : -1), dp[i-1][j] - 1, dp[i][j-1] - 1);
+  const eToA = Array(n).fill(-1); let i = n, j = m;
+  while (i > 0 && j > 0) {
+    if (dp[i][j] === dp[i-1][j-1] + (e[i-1] === a[j-1] ? 2 : -1)) { eToA[i-1] = j-1; i--; j--; }
+    else if (dp[i][j] === dp[i-1][j] - 1) i--; else j--;
+  }
+  const slots: string[] = [], hit: boolean[] = []; let at = 0;
+  for (const w of eWords) {
+    const pw = phon(w); let matched = 0; const chars: string[] = [];
+    for (let k = 0; k < pw.length; k++) {
+      const aj = eToA[at + k];
+      if (aj >= 0) { chars.push(aRaw[aj] || ''); if (a[aj] === pw[k]) matched++; }
+    }
+    slots.push(chars.join(''));
+    hit.push(pw.length > 0 && matched / pw.length >= 0.7);
+    at += pw.length;
+  }
+  return { slots, hit };
+}
+/** مقارنة تسميع بمحاذاة الحروف مع التطبيع الصوتي. */
 export function gradeTasmee(expected: string, said: string) {
   const e = words(expected), a = words(said);
-  const dp: number[][] = Array.from({length: e.length+1}, () => Array(a.length+1).fill(0));
-  for (let i = e.length-1; i >= 0; i--) for (let j = a.length-1; j >= 0; j--)
-    dp[i][j] = e[i] === a[j] ? dp[i+1][j+1]+1 : Math.max(dp[i+1][j], dp[i][j+1]);
-  const hit = Array(e.length).fill(false); let i = 0, j = 0;
-  while (i < e.length && j < a.length) {
-    if (e[i] === a[j]) { hit[i] = true; i++; j++; }
-    else if (dp[i+1][j] >= dp[i][j+1]) i++; else j++;
-  }
+  const { hit } = alignSaid(expected, said);
   const correct = hit.filter(Boolean).length;
   return { score: e.length ? Math.round(correct/e.length*100) : 0, hit, expectedWords: e, saidWords: a,
            mistakes: e.filter((_,k)=>!hit[k]) };

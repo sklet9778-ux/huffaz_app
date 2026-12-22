@@ -3,7 +3,7 @@
 // ولا يفتح المستوى التالي إلا بـ100% (يعيد الكلمات الخاطئة حتى تصح).
 // الأمثلة قرآنية موثقة بالسورة والآية. مستويات المقدمة والخاتمة لا اختبار نطق لها
 // لأنه لا حكم تجويدي فيها.
-import { gradeTasmee, norm } from './logic';
+import { gradeTasmee, norm, phon } from './logic';
 
 export interface PronWord { text: string; ref: string; tag: string; say?: string;
   hukm?: string; why?: string; hukmOptions?: string[]; whyOptions?: string[] }
@@ -126,6 +126,7 @@ export const PRON_TESTS: Record<number, PronTest> = {
 /** هل نطق الطالب الكلمة/العبارة صحيحة؟ كل كلماتها حاضرة في ما سمعه التطبيق،
  *  مع قبول سقوط «ال» التعريف في التعرف الصوتي. */
 export function checkPron(word: PronWord, said: string): boolean {
+  if (saidWrongHukm(word, said)) return false;
   const expected = word.say || word.text;
   if (gradeTasmee(expected, said).score === 100) return true;
   const stripped = norm(expected).split(' ').map(w => w.replace(/^ال/, '')).join(' ');
@@ -134,3 +135,17 @@ export function checkPron(word: PronWord, said: string): boolean {
 }
 export const pronWordCount = () =>
   Object.values(PRON_TESTS).reduce((n, t) => n + t.words.length, 0);
+
+/** صيغ الحكم الخاطئ: إدغام/حذف النون أو الميم الساكنة ودمج الكلمتين،
+ *  تُضاف لقاموس التعرّف كبدائل؛ فإن اختارها المعرّف عُدّ النطق خاطئ الحكم. */
+export function wrongHukmForms(word: PronWord): string[] {
+  const t = norm(word.say || word.text);
+  const out = new Set<string>();
+  out.add(t.replace(/([نم])\s+/g, ''));            // حذف النون/الميم ودمج ما بعدها
+  out.add(t.replace(/ن(?=[يرملون])/g, ''));       // إدغام النون في حرف الإدغام
+  return [...out].filter(x => x && phon(x) !== phon(t));
+}
+export function saidWrongHukm(word: PronWord, said: string): boolean {
+  const a = phon(said).replace(/\s+/g, '');
+  return wrongHukmForms(word).some(f => phon(f).replace(/\s+/g, '') === a);
+}

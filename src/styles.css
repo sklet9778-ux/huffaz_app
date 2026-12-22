@@ -73,3 +73,5 @@ label{display:block;margin:14px 0;font-weight:600}.switch input{width:auto;margi
 /* الإنجليزية LTR، والنصوص العربية (المتن والأذكار) تبقى RTL */
 [dir="ltr"] .verse,[dir="ltr"] .dhikr,[dir="ltr"] .diff,[dir="ltr"] .said{direction:rtl}
 .opt,.prompt{unicode-bidi:plaintext}
+
+.baytbox{margin:10px 0}.baytbox .said{margin:4px 0}

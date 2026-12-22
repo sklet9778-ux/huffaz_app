@@ -37,15 +37,13 @@ export const SEQUENCE: number[] = (() => {
   return seq;
 })();
 
-/** أجزاء التسميع التراكمي: بيتان في كل جزء من بداية المتن إلى نهاية الباب. */
-export function cumulativeChunks(upTo: number): { from: number; to: number; text: string }[] {
-  const chunks = [];
-  for (let i = 0; i < upTo; i += 2) {
-    const slice = ABYAT.slice(i, Math.min(i + 2, upTo));
-    chunks.push({ from: i + 1, to: i + slice.length,
-      text: slice.map(b => `${b.sadr} ${b.ajuz}`).join(' ') });
-  }
-  return chunks;
+/** التسميع التراكمي: المحفوظ كاملاً معاً في تسميع واحد متصل من البيت الأول
+ *  إلى نهاية الباب — لا تقسيم حسب المستويات ولا الأجزاء. */
+export function cumulativeChunks(upTo: number): { from: number; to: number; text: string; abyat: string[] }[] {
+  const slice = ABYAT.slice(0, upTo);
+  return [{ from: 1, to: upTo,
+    text: slice.map(b => `${b.sadr} ${b.ajuz}`).join(' '),
+    abyat: slice.map(b => `${b.sadr} ${b.ajuz}`) }];
 }
 
 // ── الحكم وسببه لكل كلمة ──────────────────────────────────────────────────

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ABYAT, COMING, LEVELS, SOURCE } from './data';
-import { gradeTasmee, levelPoints, makeCumulativeQuiz, makeQuiz, norm, PASS, tasmeeComplete, starsFor, type Q } from './logic';
+import { alignSaid, gradeTasmee, levelPoints, makeCumulativeQuiz, makeQuiz, norm, PASS, tasmeeComplete, starsFor, type Q } from './logic';
 import { SEQUENCE, checkpointById, cumulativeChunks, pronTestFor } from './cumulative';
-import { exactAlarmGranted, isNative, nativeAskPerm, nativeNotify, nativePermState, openExactAlarmSettings, scheduleNativeReminders, voskStart } from './native';
-import { checkPron } from './pron';
+import { exactAlarmGranted, isNative, nativeAskPerm, nativeNotify, nativePermState, openExactAlarmSettings, scheduleNativeReminders, voskStart, voskErrorKind } from './native';
+import { checkPron, wrongHukmForms } from './pron';
 import { AVATAR_GROUPS, DEFAULT_AVATAR, avatarById, isAvatarId } from './profile';
 import { backupCode, backupFileText, parseBackup } from './backup';
 import { checkForUpdate, dismissUpdate, type UpdateInfo } from './update';
@@ -543,7 +543,8 @@ function LevelScreen({id, st, back, goNext, onDone, sound, phase, setPhase}: any
   const lv = cp ? { id, bab: cp.bab, abyat: ABYAT.slice(0, cp.upTo) } : LEVELS[id-1];
   const chunks = cp ? cumulativeChunks(cp.upTo)
     : [{ from: (id-1)*2+1, to: (id-1)*2+lv.abyat.length,
-         text: lv.abyat.map(b=>`${b.sadr} ${b.ajuz}`).join(' ') }];
+         text: lv.abyat.map(b=>`${b.sadr} ${b.ajuz}`).join(' '),
+         abyat: lv.abyat.map(b=>`${b.sadr} ${b.ajuz}`) }];
   const [chunkIdx, setChunkIdx] = useState(0);
   const [chunkGrades, setChunkGrades] = useState<any[]>([]);
   const [hide, setHide] = useState(0); // 0 كامل،1 إخفاء كلمات،2 أوائل،3 مخفي
@@ -600,7 +601,7 @@ function LevelScreen({id, st, back, goNext, onDone, sound, phase, setPhase}: any
       <button className="primary big" onClick={()=>setPhase('tasmee')}>{t('startTasmee')}</button>
     </section>}
 
-    {phase==='tasmee' && <Tasmee key={chunkIdx} expected={chunks[chunkIdx].text} sound={sound}
+    {phase==='tasmee' && <Tasmee key={chunkIdx} expected={chunks[chunkIdx].text} abyat={chunks[chunkIdx].abyat} sound={sound}
       label={chunks.length > 1
         ? t('chunkLabel',{a:chunkIdx+1,b:chunks.length,c:chunks[chunkIdx].from,d:chunks[chunkIdx].to})
         : undefined}
@@ -641,7 +642,7 @@ function LevelScreen({id, st, back, goNext, onDone, sound, phase, setPhase}: any
   </div>;
 }
 
-function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
+function Tasmee({expected, abyat, onGrade, next, sound, label, nextLabel}: any) {
   // ثلاث طرق: تسجيل دون إنترنت (تسمع نفسك وتقارن)، كتابة من الذاكرة بتصحيح
   // تلقائي دون إنترنت، وتصحيح صوتي تلقائي (يحتاج إنترنت غالباً في Chrome).
   const [mode, setMode] = useState<'record'|'type'|'voice'>(isNative() ? 'voice' : 'record');
@@ -656,6 +657,17 @@ function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
   const [missed, setMissed] = useState<Set<number>>(new Set());
   const [revealed, setRevealed] = useState(false);
   const expWords = expected.split(/\s+/).filter(Boolean);
+  const baytTexts: string[] = (abyat && abyat.length) ? abyat : [expected];
+  const baytCounts = baytTexts.map((b: string) => b.split(/\s+/).filter(Boolean).length);
+  const [starting, setStarting] = useState(false);
+  // توزيع كلمات التسميع على صناديق الأبيات، وما زاد عن أبيات المستوى يُهمل
+  const saidByBayt = (text: string) => {
+    // عرض محاذى: كل كلمة مسموعة في مكانها من البيت ولو اندمجت أو انفصلت خطأً
+    const { slots } = alignSaid(expected, text);
+    const out: string[] = []; let at = 0;
+    for (const c of baytCounts) { out.push(slots.slice(at, at + c).filter(Boolean).join(' ')); at += c; }
+    return out;
+  };
   const autoRef = useRef(false); const silenceRef = useRef<any>(null);
   const gradeWith = (text: string) => { const g = gradeTasmee(expected, text);
     setGrade(g); onGrade(g); beep(g.score>=PASS?'good':'bad', sound); };
@@ -704,7 +716,7 @@ function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
   const voskStopRef = useRef<null | (() => Promise<string>)>(null);
   const start = async () => {
     if (isNative()) {
-      setSaid(''); setGrade(null); setRecErr(''); setListening(true);
+      setSaid(''); setGrade(null); setRecErr(''); setListening(true); setStarting(true);
       autoRef.current = false; let lastText = '';
       const finishAuto = async () => { if (autoRef.current) return; autoRef.current = true;
         clearTimeout(silenceRef.current);
@@ -714,22 +726,30 @@ function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
         setListening(false); setSaid(text); gradeWith(text); };
       try {
         voskStopRef.current = await voskStart(norm(expected).split(' ').filter(Boolean), t => {
-          lastText = t; setSaid(t);
+          // التسميع مقتصر على أبيات المستوى: ما زاد عنها لا يُحتسب ولا يُعرض
+          const capped = t.split(/\s+/).filter(Boolean).slice(0, expWords.length).join(' ');
+          lastText = capped; setSaid(capped);
           clearTimeout(silenceRef.current);
-          // اكتمل البيتان: نوقف ونروح للنتيجة طوالي دون ما تضغط إيقاف
-          if (tasmeeComplete(expected, t)) silenceRef.current = setTimeout(finishAuto, 700);
-          else if (gradeTasmee(expected, t).score >= PASS)
+          // اكتملت أبيات المستوى: إيقاف فوري والانتقال للنتيجة
+          if (tasmeeComplete(expected, capped)) finishAuto();
+          else if (gradeTasmee(expected, capped).hit.slice(-1)[0])
+            silenceRef.current = setTimeout(finishAuto, 1500);
+          else if (gradeTasmee(expected, capped).score >= PASS)
             silenceRef.current = setTimeout(finishAuto, 6000);
         });
-      } catch { setListening(false);
-        setRecErr(t('micFailNative')); }
+        setStarting(false);
+      } catch (e) { setListening(false); setStarting(false);
+        const k = voskErrorKind(e);
+        setRecErr(t(k === 'mic' ? 'srMicDenied' : k === 'model' ? 'srModelFail' : 'srEngineFail')); }
       return;
     }
     if (!SR) { setMode('type'); return; }
     const rec = new SR(); rec.lang='ar-SA'; rec.interimResults=true; rec.continuous=true;
     let final = '';
     rec.onresult = (e:any)=>{ let interim=''; for (const r of e.results) (r.isFinal? final+=r[0].transcript+' ' : interim+=r[0].transcript);
-      setSaid((final+interim).trim()); };
+      const capped = (final+interim).trim().split(/\s+/).filter(Boolean).slice(0, expWords.length).join(' ');
+      setSaid(capped);
+      if (tasmeeComplete(expected, capped)) { try { rec.stop(); } catch { /* */ } setListening(false); gradeWith(capped); } };
     rec.onend = ()=>setListening(false);
     rec.onerror = ()=>{ setListening(false);
       setRecErr(t('srFail')); };
@@ -772,8 +792,12 @@ function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
       {!isNative() && !SR && <p className="hint warn">{t('useRecordType')}</p>}
       {isNative() && !listening && !said && <p className="hint">{t('speakClearly')}</p>}
       {!listening ? <button className="primary big" onClick={start} disabled={!isNative() && !SR}>{t('startTasmee')}</button>
-                  : <button className="primary big stop" onClick={stop}>{t('stopDone')}</button>}
-      <p className="said">{said || t('yourWordsHere')}</p>
+                  : <button className="primary big stop" onClick={stop} disabled={starting}>{starting ? t('tasmeeLoading') : t('stopDone')}</button>}
+      {saidByBayt(said).map((txt: string, bi: number) =>
+        <div key={bi} className="baytbox">
+          <p className="kind">{baytTexts.length > 2 ? t('baytNumBox', { n: bi + 1 }) : t(baytTexts.length > 1 ? (bi === 0 ? 'firstBaytBox' : 'secondBaytBox') : 'baytBox')}</p>
+          <p className="said">{txt || t('yourWordsHere')}</p>
+        </div>)}
       <button className="primary big" disabled={!said.trim() || listening} onClick={check}>{t('reviewMyTasmee')}</button>
     </>}
     {mode==='type' && <>
@@ -798,7 +822,7 @@ function Tasmee({expected, onGrade, next, sound, label, nextLabel}: any) {
 function PronTestScreen({test, onFinish, sound}: any) {
   // الاختبار الثالث: نطق كلمات قرآنية على حكم المستوى، كلمة كلمة.
   // لا انتقال للمستوى التالي إلا بـ100%: الكلمة الخاطئة تُعاد حتى تصح.
-  const [mode, setMode] = useState<'voice'|'record'|'type'>(isNative() ? 'voice' : 'record');
+  const [mode, setMode] = useState<'voice'|'record'>(isNative() ? 'voice' : 'record');
   const [i, setI] = useState(0);
   const [state, setState] = useState<('pending'|'right'|'wrong')[]>(test.words.map(()=>'pending'));
   const [attempts, setAttempts] = useState(0);
@@ -837,7 +861,7 @@ function PronTestScreen({test, onFinish, sound}: any) {
       setListening(true);
       try {
         let last = '';
-        const stopFn = await voskStart(norm(word.say || word.text).split(' ').filter(Boolean), t => {
+        const stopFn = await voskStart([...norm(word.say || word.text).split(' ').filter(Boolean), ...wrongHukmForms(word).flatMap(f => f.split(' '))], t => {
           last = t; setSaid(t);
           if (checkPron(word, t)) { // صحّت: نوقف وننتقل طوالي
             const f = stopRef.current; stopRef.current = null;
@@ -846,8 +870,13 @@ function PronTestScreen({test, onFinish, sound}: any) {
         });
         stopRef.current = stopFn;
         (stopRef as any).last = () => last;
-      } catch { setListening(false);
-        setErr(t('pronMicFail')); }
+        // نافذة استماع أطول للكلمة الواحدة، وبعدها إعادة دون عقوبة
+        setTimeout(() => { if (stopRef.current === stopFn) { stopRef.current = null;
+          setListening(false); stopFn().catch(()=>{});
+          if (!checkPron(word, last)) setErr(t('pronRetry')); } }, 12000);
+      } catch (e) { setListening(false);
+        const k = voskErrorKind(e);
+        setErr(t(k === 'mic' ? 'srMicDenied' : k === 'model' ? 'srModelFail' : 'srEngineFail')); }
       return;
     }
     if (!SR) { setErr(t('useRecordType')); return; }
@@ -867,7 +896,10 @@ function PronTestScreen({test, onFinish, sound}: any) {
     const f = stopRef.current; stopRef.current = null; setListening(false);
     let text = said;
     if (f) { try { const t = await f(); if (t.trim()) text = t.trim(); } catch { /* */ } }
-    if (text.trim()) { setSaid(text); mark(checkPron(word, text)); }
+    if (text.trim()) { setSaid(text);
+      if (checkPron(word, text)) mark(true);
+      else if (gradeTasmee(word.say || word.text, text).score < 40) setErr(t('pronRetry')); // سماع مشوّش: إعادة دون عقوبة
+      else { mark(false); setErr(t('pronWrong')); } }
   };
 
   const startRec = async () => {
@@ -925,7 +957,6 @@ function PronTestScreen({test, onFinish, sound}: any) {
         <button className={mode==='voice'?'on':''} onClick={()=>setMode('voice')}>
           {t('modePronVoice')}</button>
         <button className={mode==='record'?'on':''} onClick={()=>setMode('record')}>{t('modePronRecord')}</button>
-        <button className={mode==='type'?'on':''} onClick={()=>setMode('type')}>{t('modePronType')}</button>
       </div>}
       {err && <p className="hint warn">{err}</p>}
       {stage==='pron' && mode==='voice' && <>
@@ -945,12 +976,6 @@ function PronTestScreen({test, onFinish, sound}: any) {
             <button className="ghost" onClick={()=>mark(false)}>{t('saidWrong')}</button>
           </div>
         </div>}
-      </>}
-      {stage==='pron' && mode==='type' && <>
-        <input value={typed} onChange={e=>setTyped(e.target.value)} placeholder={t('typeWordPh')}/>
-        <button className="primary big" disabled={!typed.trim()}
-          onClick={()=>mark(checkPron(word, typed))}>{t('reviewBtn')}</button>
-        {state[i]==='wrong' && <p className="hint warn">{t('notRightRetry')}</p>}
       </>}
     </>}
     {doneAll && <div className="grade center">

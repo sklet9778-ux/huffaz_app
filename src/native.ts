@@ -12,3 +12,5 @@ export async function nativeAskPerm(): Promise<string | null> { return null; }
 export async function scheduleNativeReminders(_r: ReminderSettings, _currentLevel: number) { /* ويب: لا جدولة أصلية */ }
 export async function exactAlarmGranted(): Promise<boolean | null> { return null; }
 export async function openExactAlarmSettings() { /* ويب: لا منبهات دقيقة */ }
+export type VoskErrorKind = 'mic' | 'model' | 'engine';
+export function voskErrorKind(_e: unknown): VoskErrorKind { return 'engine'; }
