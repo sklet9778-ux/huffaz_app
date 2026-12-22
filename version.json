@@ -1,6 +1,6 @@
 {
-  "versionCode": 20,
-  "versionName": "1.7.4",
+  "versionCode": 21,
+  "versionName": "1.8.0",
   "downloadUrl": "https://drive.usercontent.google.com/download?id=18tFWnZycVRpfVduEDNnFvvr4V8wfmY9r&export=download&confirm=t",
-  "notes": "إصلاح فتح التطبيق واستعادة آمنة لموضع التوقف دون مسح التقدّم."
+  "notes": "تسميع جديد بمحرك Whisper داخل الجهاز دون إنترنت، أدق في العربية وموجَّه بأبيات المستوى."
 }
