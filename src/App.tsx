@@ -661,6 +661,7 @@ function Tasmee({expected, abyat, onGrade, next, sound, label, nextLabel}: any) 
   const baytTexts: string[] = (abyat && abyat.length) ? abyat : [expected];
   const baytCounts = baytTexts.map((b: string) => b.split(/\s+/).filter(Boolean).length);
   const [starting, setStarting] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   // توزيع كلمات التسميع على صناديق الأبيات، وما زاد عن أبيات المستوى يُهمل
   const saidByBayt = (text: string) => {
     // عرض محاذى: كل كلمة مسموعة في مكانها من البيت ولو اندمجت أو انفصلت خطأً
@@ -726,7 +727,9 @@ function Tasmee({expected, abyat, onGrade, next, sound, label, nextLabel}: any) 
         if (f) { try { const r = await f(); if (r.text.trim()) text = r.text.trim(); } catch { /* */ } }
         setListening(false); setSaid(text); gradeWith(text); };
       try {
-        voskStopRef.current = await voskStart(norm(expected).split(' ').filter(Boolean), t => {
+        voskStopRef.current = await voskStart(norm(expected).split(' ').filter(Boolean), (t, level) => {
+          if (typeof level === 'number') setMicLevel(level);
+          if (!t.trim()) return;
           // التسميع مقتصر على أبيات المستوى: ما زاد عنها لا يُحتسب ولا يُعرض
           const capped = t.split(/\s+/).filter(Boolean).slice(0, expWords.length).join(' ');
           lastText = capped; setSaid(capped);
@@ -794,6 +797,7 @@ function Tasmee({expected, abyat, onGrade, next, sound, label, nextLabel}: any) 
       {isNative() && !listening && !said && <p className="hint">{t('speakClearly')}</p>}
       {!listening ? <button className="primary big" onClick={start} disabled={!isNative() && !SR}>{t('startTasmee')}</button>
                   : <button className="primary big stop" onClick={stop} disabled={starting}>{starting ? t('tasmeeLoading') : t('stopDone')}</button>}
+      {listening && !starting && <div className="miclevel"><span>{micLevel > 0.04 ? t('hearingYou') : t('micListening')}</span><span className="track"><i style={{width: Math.min(100, Math.round(micLevel*220))+'%'}}/></span></div>}
       {saidByBayt(said).map((txt: string, bi: number) =>
         <div key={bi} className="baytbox">
           <p className="kind">{baytTexts.length > 2 ? t('baytNumBox', { n: bi + 1 }) : t(baytTexts.length > 1 ? (bi === 0 ? 'firstBaytBox' : 'secondBaytBox') : 'baytBox')}</p>
@@ -828,6 +832,7 @@ function PronTestScreen({test, onFinish, sound}: any) {
   const [state, setState] = useState<('pending'|'right'|'wrong')[]>(test.words.map(()=>'pending'));
   const [attempts, setAttempts] = useState(0);
   const [listening, setListening] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   const [said, setSaid] = useState('');
   const [typed, setTyped] = useState('');
   const [err, setErr] = useState('');
@@ -924,7 +929,9 @@ function PronTestScreen({test, onFinish, sound}: any) {
           } catch { /* */ }
           finishVoice(text, audio);
         };
-        const stopFn = await voskStart([...norm(word.say || word.text).split(' ').filter(Boolean), ...wrongHukmForms(word).flatMap(f => f.split(' '))], t => {
+        const stopFn = await voskStart([...norm(word.say || word.text).split(' ').filter(Boolean), ...wrongHukmForms(word).flatMap(f => f.split(' '))], (t, level) => {
+          if (typeof level === 'number') setMicLevel(level);
+          if (!t.trim()) return;
           last = t; setSaid(t);
           if (checkPron(word, t)) {
             // ننتظر استقرار الصوت قليلاً حتى تكتمل الغنة/المد قبل القياس
@@ -1032,6 +1039,7 @@ function PronTestScreen({test, onFinish, sound}: any) {
       {stage==='pron' && mode==='voice' && <>
         {!listening ? <button className="primary big" onClick={startVoice}>{t('pronounceWord')}</button>
                     : <button className="primary big stop" onClick={stopVoice}>{t('doneReviewPron')}</button>}
+        {listening && <div className="miclevel"><span>{micLevel > 0.04 ? t('hearingYou') : t('micListening')}</span><span className="track"><i style={{width: Math.min(100, Math.round(micLevel*220))+'%'}}/></span></div>}
         <p className="said">{said || t('pronHere')}</p>
         {state[i]==='wrong' && <p className="hint warn">{t('notYetRight')}</p>}
       </>}

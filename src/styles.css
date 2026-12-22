@@ -75,3 +75,7 @@ label{display:block;margin:14px 0;font-weight:600}.switch input{width:auto;margi
 .opt,.prompt{unicode-bidi:plaintext}
 
 .baytbox{margin:10px 0}.baytbox .said{margin:4px 0}
+
+.miclevel{display:flex;align-items:center;gap:10px;margin:10px 0;font-size:14px;color:#5b21b6}
+.miclevel .track{flex:1;height:12px;background:#ede9fe;border-radius:99px;overflow:hidden}
+.miclevel .track i{display:block;height:100%;background:linear-gradient(90deg,#34d399,#7c3aed);border-radius:99px;transition:width .15s}
