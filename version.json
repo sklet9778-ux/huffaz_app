@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "1.6.0",
+  "versionCode": 15,
+  "versionName": "1.6.5",
   "downloadUrl": "https://drive.usercontent.google.com/download?id=18tFWnZycVRpfVduEDNnFvvr4V8wfmY9r&export=download&confirm=t",
-  "notes": "جديد: واجهة بالعربية الفصحى مع دعم الإنجليزية، وزر الرجوع يرجع داخل التطبيق."
+  "notes": "إصلاح التسميع الصوتي دون إنترنت وحصره في أبيات المستوى، وتحسين دقة التعرّف ومحاذاة الكلمات، والتسميع التراكمي للمحفوظ كاملاً معاً، واختبار نطق صوتي فقط مع تنبيه واضح عند الخطأ وإعادة حتى يصح."
 }
