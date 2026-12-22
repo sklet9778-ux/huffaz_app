@@ -15,10 +15,10 @@ describe('المستويات التراكمية', () => {
     CHECKPOINTS.forEach(c=>expect(SEQUENCE).toContain(c.id));
     expect(SEQUENCE[SEQUENCE.length-1]).toBe(CHECKPOINTS[CHECKPOINTS.length-1].id);
   });
-  it('أجزاء التسميع من البداية لنهاية الباب', () => {
+  it('التسميع التراكمي واحد متصل من البداية لنهاية الباب', () => {
     const ch = cumulativeChunks(16);
     expect(ch[0].from).toBe(1); expect(ch[ch.length-1].to).toBe(16);
-    expect(ch.length).toBe(8);
+    expect(ch.length).toBe(1); expect(ch[0].abyat.length).toBe(16);
   });
   it('اختبار تراكمي أسئلته من المحفوظ فقط وإجاباته ضمن الخيارات', () => {
     const qs = makeCumulativeQuiz(16, 5);

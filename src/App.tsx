@@ -4,6 +4,7 @@ import { alignSaid, gradeTasmee, levelPoints, makeCumulativeQuiz, makeQuiz, norm
 import { SEQUENCE, checkpointById, cumulativeChunks, pronTestFor } from './cumulative';
 import { exactAlarmGranted, isNative, nativeAskPerm, nativeNotify, nativePermState, openExactAlarmSettings, scheduleNativeReminders, voskStart, voskErrorKind } from './native';
 import { checkPron, wrongHukmForms } from './pron';
+import { analyzePronunciation, pcmFromBase64 } from './acoustic';
 import { AVATAR_GROUPS, DEFAULT_AVATAR, avatarById, isAvatarId } from './profile';
 import { backupCode, backupFileText, parseBackup } from './backup';
 import { checkForUpdate, dismissUpdate, type UpdateInfo } from './update';
@@ -713,7 +714,7 @@ function Tasmee({expected, abyat, onGrade, next, sound, label, nextLabel}: any) 
       expectedWords: expWords, mistakes: expWords.filter((_: string, i: number) => missed.has(i)) };
     setGrade(g); onGrade(g); beep(g.score >= PASS ? 'good' : 'bad', sound);
   };
-  const voskStopRef = useRef<null | (() => Promise<string>)>(null);
+  const voskStopRef = useRef<null | (() => Promise<{text:string}>)>(null);
   const start = async () => {
     if (isNative()) {
       setSaid(''); setGrade(null); setRecErr(''); setListening(true); setStarting(true);
@@ -722,7 +723,7 @@ function Tasmee({expected, abyat, onGrade, next, sound, label, nextLabel}: any) 
         clearTimeout(silenceRef.current);
         const f = voskStopRef.current; voskStopRef.current = null;
         let text = lastText;
-        if (f) { try { const t = await f(); if (t.trim()) text = t.trim(); } catch { /* */ } }
+        if (f) { try { const r = await f(); if (r.text.trim()) text = r.text.trim(); } catch { /* */ } }
         setListening(false); setSaid(text); gradeWith(text); };
       try {
         voskStopRef.current = await voskStart(norm(expected).split(' ').filter(Boolean), t => {
@@ -758,7 +759,7 @@ function Tasmee({expected, abyat, onGrade, next, sound, label, nextLabel}: any) 
   const stop = async () => {
     if (isNative() && voskStopRef.current) {
       const stopFn = voskStopRef.current; voskStopRef.current = null;
-      try { const t = await stopFn(); if (t.trim()) setSaid(t.trim()); } catch { /* */ }
+      try { const r = await stopFn(); if (r.text.trim()) setSaid(r.text.trim()); } catch { /* */ }
       setListening(false); return;
     }
     recRef.current?.stop(); setListening(false); };
@@ -834,7 +835,7 @@ function PronTestScreen({test, onFinish, sound}: any) {
   const [recording, setRecording] = useState(false);
   const [stage, setStage] = useState<'pron'|'hukm'|'why'>('pron');
   const [pickedOpt, setPickedOpt] = useState<string | null>(null);
-  const stopRef = useRef<null | (() => Promise<string>)>(null);
+  const stopRef = useRef<null | (() => Promise<any>)>(null);
   const mrRef = useRef<any>(null); const chunksRef = useRef<Blob[]>([]);
   const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
   const word = test.words[i];
@@ -855,51 +856,120 @@ function PronTestScreen({test, onFinish, sound}: any) {
     }
   };
 
+  // التقاط PCM في الويب لتحليل الغنة/الإخفاء/المد على الجهاز نفسه دون إنترنت
+  const captureRef = useRef<any>(null);
+  const finishedRef = useRef(false);
+  const stableRef = useRef<any>(null);
+  const startCapture = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const src = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      const chunks: Float32Array[] = [];
+      proc.onaudioprocess = (e: any) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      src.connect(proc); proc.connect(ctx.destination);
+      captureRef.current = { stream, ctx, proc, chunks, sr: ctx.sampleRate };
+    } catch { captureRef.current = null; }
+  };
+  const stopCapture = (): { pcm: Float32Array; sr: number } | null => {
+    const c = captureRef.current; captureRef.current = null;
+    if (!c) return null;
+    try { c.proc.disconnect(); c.stream.getTracks().forEach((t: any) => t.stop()); c.ctx.close(); } catch { /* */ }
+    const len = c.chunks.reduce((n: number, x: Float32Array) => n + x.length, 0);
+    const pcm = new Float32Array(len); let o = 0;
+    for (const x of c.chunks) { pcm.set(x, o); o += x.length; }
+    return len ? { pcm, sr: c.sr } : null;
+  };
+  // الحكم النهائي: الكلمة صحيحة نصاً + الحكم صحيح صوتاً (غنة/إخفاء/مد)
+  const finishVoice = (text: string, audio: { pcm: Float32Array; sr: number } | null) => {
+    if (finishedRef.current) return; finishedRef.current = true;
+    clearTimeout(stableRef.current);
+    setListening(false);
+    if (text.trim()) setSaid(text.trim());
+    if (!checkPron(word, text)) {
+      if (gradeTasmee(word.say || word.text, text).score < 40) setErr(t('pronRetry'));
+      else { mark(false); setErr(t('pronWrong')); }
+      return;
+    }
+    if (audio) {
+      const a = analyzePronunciation(audio.pcm, audio.sr, word.tag, word.say || word.text);
+      if (a.verdict === 'wrong') {
+        mark(false);
+        setErr(t(a.detail === 'ghunna-missing' ? 'ghunnaMissing'
+          : a.detail === 'ghunna-extra' ? 'ghunnaExtra'
+          : a.detail === 'ikhfa-clear' ? 'ikhfaClear'
+          : a.detail === 'madd-short' ? 'maddShort' : 'maddLong',
+          { n: a.maddHarakat }));
+        return;
+      }
+      if (a.verdict === 'uncertain') { setErr(t('acousticUnclear')); return; }
+    }
+    mark(true);
+  };
+
   const startVoice = async () => {
-    setErr(''); setSaid('');
+    setErr(''); setSaid(''); finishedRef.current = false;
     if (isNative()) {
       setListening(true);
       try {
         let last = '';
+        const stopAndFinish = async (stopFn: any) => {
+          if (stopRef.current !== stopFn) return;
+          stopRef.current = null;
+          let audio = null, text = last;
+          try { const r = await stopFn();
+            if (r.text.trim()) text = r.text.trim();
+            if (r.pcm) audio = { pcm: pcmFromBase64(r.pcm), sr: r.sampleRate || 16000 };
+          } catch { /* */ }
+          finishVoice(text, audio);
+        };
         const stopFn = await voskStart([...norm(word.say || word.text).split(' ').filter(Boolean), ...wrongHukmForms(word).flatMap(f => f.split(' '))], t => {
           last = t; setSaid(t);
-          if (checkPron(word, t)) { // صحّت: نوقف وننتقل طوالي
-            const f = stopRef.current; stopRef.current = null;
-            setListening(false); f?.().catch(()=>{}); mark(true);
+          if (checkPron(word, t)) {
+            // ننتظر استقرار الصوت قليلاً حتى تكتمل الغنة/المد قبل القياس
+            clearTimeout(stableRef.current);
+            stableRef.current = setTimeout(() => stopAndFinish(stopFn), 700);
           }
         });
         stopRef.current = stopFn;
-        (stopRef as any).last = () => last;
-        // نافذة استماع أطول للكلمة الواحدة، وبعدها إعادة دون عقوبة
-        setTimeout(() => { if (stopRef.current === stopFn) { stopRef.current = null;
-          setListening(false); stopFn().catch(()=>{});
-          if (!checkPron(word, last)) setErr(t('pronRetry')); } }, 12000);
+        setTimeout(() => stopAndFinish(stopFn), 12000);
       } catch (e) { setListening(false);
         const k = voskErrorKind(e);
         setErr(t(k === 'mic' ? 'srMicDenied' : k === 'model' ? 'srModelFail' : 'srEngineFail')); }
       return;
     }
     if (!SR) { setErr(t('useRecordType')); return; }
+    await startCapture();
     const rec = new SR(); rec.lang = 'ar-SA'; rec.interimResults = true; rec.continuous = false;
     let final = '';
     rec.onresult = (e: any) => { let interim = '';
       for (const r of e.results) (r.isFinal ? final += r[0].transcript + ' ' : interim += r[0].transcript);
       const text = (final + interim).trim(); setSaid(text);
-      if (checkPron(word, text)) { try { rec.stop(); } catch { /* */ } setListening(false); mark(true); } };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => { setListening(false);
-      setErr(t('pronSrFail')); };
-    stopRef.current = async () => { try { rec.stop(); } catch { /* */ } return final.trim(); };
+      if (checkPron(word, text)) {
+        clearTimeout(stableRef.current);
+        stableRef.current = setTimeout(() => {
+          try { rec.stop(); } catch { /* */ }
+          finishVoice(text, stopCapture());
+        }, 700);
+      } };
+    rec.onend = () => { if (!finishedRef.current && final.trim()) finishVoice(final.trim(), stopCapture());
+      else { stopCapture(); setListening(false); } };
+    rec.onerror = () => { stopCapture(); setListening(false);
+      if (!finishedRef.current) setErr(t('pronSrFail')); };
+    stopRef.current = async () => { try { rec.stop(); } catch { /* */ }
+      return { text: final.trim(), audio: stopCapture() }; };
     setListening(true); rec.start();
   };
   const stopVoice = async () => {
-    const f = stopRef.current; stopRef.current = null; setListening(false);
-    let text = said;
-    if (f) { try { const t = await f(); if (t.trim()) text = t.trim(); } catch { /* */ } }
-    if (text.trim()) { setSaid(text);
-      if (checkPron(word, text)) mark(true);
-      else if (gradeTasmee(word.say || word.text, text).score < 40) setErr(t('pronRetry')); // سماع مشوّش: إعادة دون عقوبة
-      else { mark(false); setErr(t('pronWrong')); } }
+    const f = stopRef.current; stopRef.current = null;
+    let text = said, audio: any = null;
+    if (f) { try { const r = await f();
+      if (r?.text?.trim()) text = r.text.trim();
+      if (r?.pcm) audio = { pcm: pcmFromBase64(r.pcm), sr: r.sampleRate || 16000 };
+      if (r?.audio) audio = r.audio;
+    } catch { /* */ } }
+    finishVoice(text, audio);
   };
 
   const startRec = async () => {

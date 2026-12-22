@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ABYAT, LEVELS } from './data';
-import { gradeTasmee, makeQuiz, starsFor, tasmeeComplete } from './logic';
+import { alignSaid, gradeTasmee, makeQuiz, starsFor, tasmeeComplete } from './logic';
 describe('المتن', () => {
   it('61 بيتاً في 31 مستوى، بيتان لكل مستوى إلا الأخير', () => {
     expect(ABYAT.length).toBe(61); expect(LEVELS.length).toBe(31);
@@ -67,5 +67,16 @@ describe('اختبار النطق', () => {
     const alm = PRON_TESTS[28].words[0];
     expect(checkPron(alm, 'الف لام ميم')).toBe(true);
     expect(checkPron(alm, 'الم')).toBe(false);
+  });
+});
+
+describe('alignSaid', () => {
+  it('يعيد تقسيم الكلمات المدمجة على أماكنها', () => {
+    const g = gradeTasmee('أرجو به أن ينفع الطلابا', 'ارجوبه ان ينفع الطلاب');
+    expect(g.score).toBeGreaterThanOrEqual(80);
+  });
+  it('يتحمل خلط الحروف المتقاربة', () => {
+    const g = gradeTasmee('سميته بتحفة الأطفال', 'سميته بتحفه الاطفال');
+    expect(g.score).toBe(100);
   });
 });

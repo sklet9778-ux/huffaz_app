@@ -2,8 +2,9 @@
 // والتسجيل/الكتابة يعملان دون إنترنت. نسخة الـAPK تستبدل هذا الملف بجسر Vosk.
 import type { ReminderSettings } from './reminders';
 export const isNative = () => false;
+export interface VoskStopResult { text: string; pcm?: string; sampleRate?: number }
 export async function voskStart(_grammarWords: string[],
-  _onPartial: (t: string) => void): Promise<() => Promise<string>> {
+  _onPartial: (t: string) => void): Promise<() => Promise<VoskStopResult>> {
   throw new Error('vosk-unavailable-on-web');
 }
 export async function nativeNotify(_title: string, _body: string): Promise<boolean> { return false; }
