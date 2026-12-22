@@ -11,7 +11,7 @@ const PRECACHE = [
   './index.html',
   './manifest.webmanifest',
   './icons/icon.svg',
-  './assets/index-BAkzeVsB.js',
+  './assets/index-D8mkjODp.js',
   './assets/index-ZV8CEzPH.css',
   './audio/bayt-01.txt',
   './audio/bayt-02.txt',

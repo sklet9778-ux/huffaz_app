@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "1.7.3",
+  "versionCode": 20,
+  "versionName": "1.7.4",
   "downloadUrl": "https://drive.usercontent.google.com/download?id=18tFWnZycVRpfVduEDNnFvvr4V8wfmY9r&export=download&confirm=t",
-  "notes": "حفظ موضع التوقف داخل المستوى: لو خرجت أثناء الاختبار أو النطق ترجع إلى نفس الموضع دون إعادة من البداية."
+  "notes": "إصلاح فتح التطبيق واستعادة آمنة لموضع التوقف دون مسح التقدّم."
 }
