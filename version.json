@@ -1,6 +1,6 @@
 {
-  "versionCode": 16,
-  "versionName": "1.7.0",
+  "versionCode": 17,
+  "versionName": "1.7.1",
   "downloadUrl": "https://drive.usercontent.google.com/download?id=18tFWnZycVRpfVduEDNnFvvr4V8wfmY9r&export=download&confirm=t",
-  "notes": "تحليل صوتي على الجهاز دون إنترنت لاختبار النطق: قياس الغنة والإخفاء ومقدار المد من صوت الطالب نفسه، مع تنبيه واضح وإعادة عند الخطأ أو عدم الوضوح."
+  "notes": "إصلاح السماع: خط صوت واحد للتعرّف والتحليل، مؤشر مستوى الميكروفون، وتبديل تلقائي لمصدر الصوت عند الصمت."
 }
