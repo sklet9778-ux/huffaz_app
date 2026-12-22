@@ -31,6 +31,9 @@ describe('pronKind', () => {
     expect(pronKind('متصل واجب')).toBe('madd-muttasil');
     expect(pronKind('لازم كلمي مثقل')).toBe('madd-lazim');
     expect(pronKind('مد طبيعي بالألف')).toBe('madd-natural');
+    expect(pronKind('اللازم الحرفي (كم عسل نقص) حا ميم')).toBe('madd-lazim');
+    expect(pronKind('فواتح السور: حي طهر حا ميم')).toBe('madd-natural');
+    expect(pronKind('اللام الشمسية ولام الفعل لام شمسية')).toBe('other');
   });
   it('يقدر الحركات من التشكيل', () => {
     expect(estimateHarakat('قَالَ')).toBeGreaterThanOrEqual(3);

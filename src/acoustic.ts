@@ -14,6 +14,12 @@ export type PronKind =
   | 'madd-arid' | 'madd-badal' | 'leen' | 'other';
 
 export function pronKind(tag: string): PronKind {
+  // الوسم قد يحمل عنوان الاختبار مع وسم الكلمة (فواتح السور مثلاً:
+  // «حم» لازم حرفي في باب وطبيعي في باب حي طهر، والعنوان يميز).
+  if (/حي طهر/.test(tag)) return 'madd-natural';
+  if (/اللازم الحرفي|أقسام المد اللازم|اللازم الكلمي والحرفي|المثقل والمخفف/.test(tag)) return 'madd-lazim';
+  // أحكام لا يقيسها التحليل الصوتي موثوقاً: لا ندّعي كشفها
+  if (/لام قمرية|لام شمسية|لام فعل|مثلان|متقاربان|متجانسان/.test(tag)) return 'other';
   if (/إقلاب/.test(tag)) return 'iqlab';
   if (/إخفاء شفوي/.test(tag)) return 'shafawi-ikhfa';
   if (/إخفاء/.test(tag)) return 'ikhfa';

@@ -79,3 +79,13 @@ label{display:block;margin:14px 0;font-weight:600}.switch input{width:auto;margi
 .miclevel{display:flex;align-items:center;gap:10px;margin:10px 0;font-size:14px;color:#5b21b6}
 .miclevel .track{flex:1;height:12px;background:#ede9fe;border-radius:99px;overflow:hidden}
 .miclevel .track i{display:block;height:100%;background:linear-gradient(90deg,#34d399,#7c3aed);border-radius:99px;transition:width .15s}
+
+/* الغلط بالأحمر والصاح بالأخضر */
+.diff .miss{background:#fee2e2;border-radius:8px;padding:0 6px}
+.diff .ok{color:#15803d}
+.mistakes span.miss{color:#dc2626;background:#fef2f2;border-color:#fecaca;font-weight:800}
+.said.wrong{color:#dc2626;font-weight:800;border-color:#fca5a5;background:#fef2f2}
+.errred{color:#dc2626;font-weight:700}
+.opt.wrong{color:#dc2626;font-weight:800}
+.opt.right{color:#15803d;font-weight:800}
+.wordchip.ok{color:#15803d;background:#f0fdf4;border-color:#bbf7d0}
