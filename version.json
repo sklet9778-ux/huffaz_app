@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "1.7.2",
+  "versionCode": 19,
+  "versionName": "1.7.3",
   "downloadUrl": "https://drive.usercontent.google.com/download?id=18tFWnZycVRpfVduEDNnFvvr4V8wfmY9r&export=download&confirm=t",
-  "notes": "إصلاح التسجيل داخل التطبيق: مسجّل أندرويد الأصلي بدل مايك المتصفح، وطلب إذن المايك من التطبيق نفسه."
+  "notes": "حفظ موضع التوقف داخل المستوى: لو خرجت أثناء الاختبار أو النطق ترجع إلى نفس الموضع دون إعادة من البداية."
 }
