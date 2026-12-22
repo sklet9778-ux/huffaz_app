@@ -1,6 +1,6 @@
 {
-  "versionCode": 23,
-  "versionName": "1.8.2",
+  "versionCode": 27,
+  "versionName": "2.0.0",
   "downloadUrl": "https://drive.usercontent.google.com/download?id=18tFWnZycVRpfVduEDNnFvvr4V8wfmY9r&export=download&confirm=t",
-  "notes": "تدقيق صوتي في اللام القمرية والشمسية ولام الفعل والمثلين والمتقاربين والمتجانسين: الغلط يظهر بالأحمر مع سببه وتعيد حتى يصح."
+  "notes": "إصلاح التنقل: شريط سفلي دائم وزر خروج إلى الرئيسية من كل مرحلة، وعلامة إصدار وتشخيص في حسابي."
 }
