@@ -1,6 +1,6 @@
 {
-  "versionCode": 22,
-  "versionName": "1.8.1",
+  "versionCode": 23,
+  "versionName": "1.8.2",
   "downloadUrl": "https://drive.usercontent.google.com/download?id=18tFWnZycVRpfVduEDNnFvvr4V8wfmY9r&export=download&confirm=t",
-  "notes": "الكلمات الخاطئة في التسميع والنطق تظهر باللون الأحمر، والصحيحة بالأخضر."
+  "notes": "تدقيق صوتي في اللام القمرية والشمسية ولام الفعل والمثلين والمتقاربين والمتجانسين: الغلط يظهر بالأحمر مع سببه وتعيد حتى يصح."
 }

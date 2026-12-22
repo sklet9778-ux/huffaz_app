@@ -12,7 +12,7 @@ const PRECACHE = [
   './manifest.webmanifest',
   './icons/icon.svg',
   './assets/index-Bfb4_zXq.css',
-  './assets/index-CtzNFbhW.js',
+  './assets/index-De5HTRVT.js',
   './audio/bayt-01.txt',
   './audio/bayt-02.txt',
   './audio/bayt-03.txt',
